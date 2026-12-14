@@ -55,7 +55,7 @@ export function projectRunRequest(p: Project, b: Record<string, any>, actor: str
     if (!b.buildId) throw new HttpError(400, 'Pick an app build to install.');
     req.app = { buildId: String(b.buildId), targets };
   } else {
-    req.browsers = list(b.browsers).length ? list(b.browsers) : ['chromium'];
+    req.browsers = list(b.browsers);
     req.devices = list(b.devices);
     if (!req.browsers.length && !req.devices.length) req.browsers = ['chromium'];
   }

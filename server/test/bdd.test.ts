@@ -68,6 +68,10 @@ describe('step binding', () => {
     assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => c.status === 'fail')));
     assert.ok(v.feature!.scenarios[0].steps.every((s) => s.bound === 'ok'));
   });
+  it('binds quoted and bare <placeholders> as strings', () => {
+    const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I click "<button>"'));
+    assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => c.status === 'fail')));
+  });
   it('reports undefined steps with a snippet', () => {
     const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I teleport to "Mars"'));
     assert.equal(v.ok, false);

@@ -149,7 +149,8 @@ function bindSteps(p: Project, f: GFeature) {
   const m = compileDefs(bdd.catalogue(p));
   const issues: Issue[] = m.invalid.map((x) => ({ level: 'error' as const, rule: 'invalid-expression', message: `${x.def.file}:${x.def.line} ${x.error}` }));
   const report = (st: GFeature['background'][number]): StepReport => {
-    const text = st.text.replace(/<([\w-]+)>/g, '"$1"'); // outline placeholders behave like strings
+    // Outline / runtime placeholders behave like strings, whether or not the author already quoted them.
+    const text = st.text.replace(/(["'])<([\w-]+)>\1/g, '"$2"').replace(/<([\w-]+)>/g, '"$1"');
     const defs = m.match(text);
     const bound = defs.length === 1 ? 'ok' : defs.length ? 'ambiguous' : 'undefined';
     if (bound === 'undefined') issues.push({ level: 'error', rule: 'undefined-step', message: `No step definition matches "${st.keyword} ${st.text}"`, line: st.line });
@@ -175,7 +176,12 @@ function serial<T>(pid: string, fn: () => Promise<T>): Promise<T> {
   locks.set(pid, next);
   return next;
 }
-export const bddEnv = (p: Project) => ({ ...process.env, TF_BDD_PROJECT: p.id, TF_BDD_PLATFORM: isMobile(p) ? 'mobile' : 'web', BASE_URL: p.baseUrl || process.env.BASE_URL || '' });
+/** Placeholder target so generation and discovery have a project for mobile suites (nothing connects to it). */
+const LIST_TARGET = (platform: string) => JSON.stringify([{ project: 'app-validate', name: 'Validator', platform, provider: 'local', server: 'http://127.0.0.1:4723', capabilities: {} }]);
+export const bddEnv = (p: Project) => ({
+  ...process.env, TF_BDD_PROJECT: p.id, TF_BDD_PLATFORM: isMobile(p) ? 'mobile' : 'web', BASE_URL: p.baseUrl || process.env.BASE_URL || '',
+  ...(isMobile(p) ? { TF_APP_TARGETS: LIST_TARGET(p.platforms[0]) } : {}),
+});
 export { bddgenCli };
 
 /** Project-wide deep checks: step code (lint + TypeScript), generation (bddgen) and discovery (playwright --list). */

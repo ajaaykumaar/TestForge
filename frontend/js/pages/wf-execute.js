@@ -16,6 +16,7 @@ export default async function execute(root, ctx) {
     api(pp('/testcases')), api('/environments').catch(() => []), api(pp('/delivery')).catch(() => null),
     mobile ? api('/devices/lab').catch(() => ({ targets: [], builds: [] })) : null,
   ]);
+  const catalogue = mobile ? [] : await api('/devices').catch(() => []);
   const automated = tcs.cases.filter((c) => c.automation === 'automated' && !['rejected', 'obsolete'].includes(c.status) && (!mobile || c.platforms.includes(platform)));
   const targets = mobile ? (lab.targets ?? []).filter((t) => t.platform === platform) : [];
   const builds = mobile ? (lab.builds ?? []).filter((b) => b.platform === platform) : [];
@@ -37,11 +38,15 @@ export default async function execute(root, ctx) {
           <label class="check"><input type="checkbox" name="approvedOnly" checked> Skip draft cases (approved and reviewed only)</label>
           ${mobile ? html`
             <div class="field"><label>App build *</label><select class="select" name="buildId">${builds.length ? builds.map((b) => html`<option value="${b.id}">${b.name} · ${b.kind === 'installed' ? (b.appPackage || b.bundleId) : 'uploaded ' + fmtAgo(b.uploadedAt)}</option>`) : html`<option value="">No ${PLATFORM_LABEL[platform]} builds uploaded</option>`}</select><span class="hint"><a href="#${wfBase(platform)}/devices">Upload a build</a></span></div>
-            <div class="field"><span class="label">Devices *</span>${targets.length ? html`<div class="col gap-xs">${targets.map((t) => html`<label class="check"><input type="checkbox" name="targets[]" value="${t.id}" ${t.state === 'offline' ? 'disabled' : ''}> ${t.name} <span class="muted body-sm">${t.kind ?? ''} ${t.osVersion ?? ''}</span></label>`)}</div>`
+            <div class="field"><span class="label">Devices *</span>${targets.length ? html`<div class="col gap-xs">${targets.map((t) => html`<label class="check"><input type="checkbox" name="targets[]" value="${t.id}" ${t.state === 'offline' ? 'disabled' : ''} ${ctx.query.target === t.id || targets.length === 1 ? 'checked' : ''}> ${t.name} <span class="muted body-sm">${t.kind ?? ''} ${t.osVersion ?? ''}</span></label>`)}</div>`
               : html`<div class="callout">${icon('info')}<span class="grow">No ${PLATFORM_LABEL[platform]} devices found. Start an emulator or simulator, connect a device, or link BrowserStack.</span><a class="btn sm" href="#${wfBase(platform)}/devices">Devices</a></div>`}</div>`
           : html`
             <div class="field"><label>Target</label><select class="select" name="envId"><option value="">Project URL · ${p.baseUrl || 'not set'}</option>${envs.map((e) => html`<option value="${e.id}">${e.name} · ${e.baseURL}${e.readOnly ? ' (read-only)' : ''}</option>`)}</select></div>
-            <div class="field"><span class="label">Browsers</span><div class="grid g2" style="gap:4px 12px">${BROWSERS.map(([v, l]) => html`<label class="check"><input type="checkbox" name="browsers[]" value="${v}" ${v === 'chromium' ? 'checked' : ''}> ${l}</label>`)}</div></div>`}
+            <div class="field"><span class="label">Browsers</span><div class="grid g2" style="gap:4px 12px">${BROWSERS.map(([v, l]) => html`<label class="check"><input type="checkbox" name="browsers[]" value="${v}" ${v === 'chromium' ? 'checked' : ''}> ${l}</label>`)}</div></div>
+            <details class="field"><summary class="label" style="cursor:pointer">Emulated devices <span class="muted" data-devn></span></summary>
+              <div class="input-icon" style="margin-top:6px">${icon('search', 'sm')}<input class="input" placeholder="Filter ${catalogue.length} devices (Galaxy, iPad, Pixel…)" data-dq></div>
+              <div class="list card" style="max-height:180px;overflow:auto;margin-top:6px">${catalogue.filter((d) => d.orientation === 'portrait').map((d) => html`<label class="list-item" data-dev><input type="checkbox" name="devices[]" value="${d.id}"><span class="body-sm grow truncate">${d.name}</span><span class="muted label-sm">${d.descriptor.viewport.width}×${d.descriptor.viewport.height}</span></label>`)}</div>
+              <span class="hint">Each device runs as its own project. <a href="#/device-lab?tab=browser">Add a custom device</a></span></details>`}
           <div class="grid g3">
             <div class="field"><label>Workers</label><input class="input" type="number" name="workers" value="2" min="1" max="16"></div>
             <div class="field"><label>Retries</label><input class="input" type="number" name="retries" value="1" min="0" max="5"></div>
@@ -71,11 +76,14 @@ export default async function execute(root, ctx) {
   const summarise = () => {
     const v = formValues(form);
     const n = scope === 'cases' ? (v.tcIds ?? []).length : scope === 'types' ? automated.filter((c) => (v.types ?? []).includes(c.type)).length : automated.length;
-    const where = mobile ? `${(v.targets ?? []).length} device(s)` : `${(v.browsers ?? []).length || 1} browser(s)`;
+    const where = mobile ? `${(v.targets ?? []).length} device(s)` : `${((v.browsers ?? []).length + (v.devices ?? []).length) || 1} browser/device project(s)`;
+    const dn = $('[data-devn]', root);
+    if (dn) dn.textContent = (v.devices ?? []).length ? `(${v.devices.length} selected)` : '';
     $('[data-summary]', root).textContent = `${n} case${n === 1 ? '' : 's'} × ${where}`;
   };
   drawScope();
   on(root, 'click', '[data-scope]', (_e, b) => { scope = b.dataset.scope; drawScope(); });
+  on(root, 'input', '[data-dq]', (e) => { const q = e.target.value.toLowerCase(); $('[data-dev]', root).forEach((r) => { r.hidden = !r.textContent.toLowerCase().includes(q); }); });
   on(root, 'input', '[data-q]', (e) => { const q = e.target.value.toLowerCase(); $$('[data-row]', root).forEach((r) => { r.hidden = !r.textContent.toLowerCase().includes(q); }); });
   form.addEventListener('change', summarise);
 
@@ -113,7 +121,7 @@ export default async function execute(root, ctx) {
     const body = {
       approvedOnly: !!v.approvedOnly, workers: Number(v.workers), retries: Number(v.retries), trace: v.trace, headed: !!v.headed,
       types: scope === 'types' ? v.types ?? [] : [], tcIds: scope === 'cases' ? v.tcIds ?? [] : [],
-      ...(mobile ? { buildId: v.buildId, targets: v.targets ?? [] } : { envId: v.envId || undefined, browsers: v.browsers ?? [] }),
+      ...(mobile ? { buildId: v.buildId, targets: v.targets ?? [] } : { envId: v.envId || undefined, browsers: v.browsers ?? [], devices: v.devices ?? [] }),
     };
     if (scope === 'types' && !body.types.length) return toast('Pick at least one type of testing.', 'warning');
     if (scope === 'cases' && !body.tcIds.length) return toast('Pick at least one test case.', 'warning');
