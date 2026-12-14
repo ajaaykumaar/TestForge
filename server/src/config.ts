@@ -20,6 +20,8 @@ if (fs.existsSync(envFile)) {
 
 export const config = {
   port: Number(process.env.PORT ?? 4000),
+  /** Admin console port (separate listener, admin sign-in only). 0 disables it. */
+  adminPort: Number(process.env.TF_ADMIN_PORT ?? 4001),
   /** Interface to listen on. Loopback by default; set 0.0.0.0 (Docker/shared) together with TF_API_TOKEN. */
   host: process.env.TF_HOST || '127.0.0.1',
   secretKey: process.env.TF_SECRET_KEY || 'testforge-dev-key-change-me',

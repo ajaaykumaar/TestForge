@@ -5,8 +5,8 @@ const DAY = 86_400_000;
 const BLOCKING = new Set(['failed-deterministic', 'failed-inconsistent', 'timed-out']);
 const finished = (r: RunRec) => !['queued', 'running'].includes(r.status);
 
-export function dashboardStats() {
-  const all = runs.list(500);
+export function dashboardStats(projectId?: string) {
+  const all = runs.list(500, projectId);
   const done = all.filter(finished);
   const recent = done.filter((r) => r.finishedAt! > Date.now() - 7 * DAY);
   const prev = done.filter((r) => r.finishedAt! <= Date.now() - 7 * DAY && r.finishedAt! > Date.now() - 14 * DAY);
@@ -25,7 +25,7 @@ export function dashboardStats() {
   const realFailures = latestTests.filter((t) => t.classification && BLOCKING.has(t.classification)).length;
   const flaky = latestTests.filter((t) => t.classification === 'flaky').length;
 
-  const active = runs.active().filter((r) => r.status === 'running');
+  const active = runs.active(projectId).filter((r) => r.status === 'running');
   const workers = active.flatMap((r) =>
     Object.values(r.tests).filter((t) => t.state === 'running' || t.state === 'retrying').map((t) => ({
       runId: r.id, worker: t.attempts[t.attempts.length - 1]?.workerIndex ?? 0, project: t.project, file: t.file.split('/').pop(), title: t.title,
@@ -49,10 +49,10 @@ export function dashboardStats() {
     passRate: { pct: cur.pct, ok: cur.ok, ran: cur.ran, deltaPct: cur.pct !== null && before.pct !== null ? cur.pct - before.pct : null },
     failures: { total: realFailures + flaky, real: realFailures, flaky, runId: latest?.id },
     duration: { avgMs: avg(recent.length ? recent : done.slice(0, 20)), deltaMs: avg(recent) !== null && avg(prev) !== null ? avg(recent)! - avg(prev)! : null, shards: latest?.request.shard?.total ?? 1 },
-    workers: { busy: busySlots, capacity, queued: runs.active().filter((r) => r.status === 'queued').length, nodes: workers },
+    workers: { busy: busySlots, capacity, queued: runs.active(projectId).filter((r) => r.status === 'queued').length, nodes: workers },
     trend,
     recentRuns: all.slice(0, 10).map(runSummary),
-    activeRuns: runs.active().length,
+    activeRuns: runs.active(projectId).length,
   };
 }
 

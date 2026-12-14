@@ -250,3 +250,7 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
   .g4, .g5, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Fixes: programmatic focus on the page container shows no ring; callout/toast text keeps the surface ink. */
+#page:focus { outline: none; }
+.callout, .toast { color: var(--on-surface); }

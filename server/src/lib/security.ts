@@ -29,9 +29,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   admin: ['view', 'run', 'admin'],
 };
 
-export interface Principal { name: string; role: Role }
+export interface Principal { name: string; role: Role; /** user-account id; absent for env tokens */ id?: string }
 
-interface TokenEntry extends Principal { token: string; /** sha256 of the token: links sessions to it without storing it */ fp: string }
+export interface TokenEntry extends Principal { token: string; /** sha256 of the token: links sessions to it without storing it */ fp: string }
 
 export interface AccessPolicy {
   /** Empty = no token required: everyone is a local admin (single-user mode). */
@@ -40,6 +40,14 @@ export interface AccessPolicy {
   allowedHosts: string[];
   /** UI sign-in sessions (random ids, server-side, revocable). */
   sessions: SessionStore;
+  /** User accounts (services/users). When present and enabled, sign-in is always required. */
+  accounts?: AccountProvider;
+}
+
+export interface AccountProvider {
+  enabled: boolean;
+  credentials(): TokenEntry[];
+  principalForApiToken(raw: string): Principal | null;
 }
 
 // ── UI sessions ──────────────────────────────────────────────────────
@@ -95,7 +103,7 @@ export class SessionStore {
     if (!token || this.expired(rec, t)) { this.map.delete(key); this.save(); return null; }
     rec.lastSeen = t;
     if (t - (this.persisted.get(key) ?? 0) > TOUCH_PERSIST_MS) this.save();
-    return { name: token.name, role: token.role };
+    return { name: token.name, role: token.role, ...(token.id ? { id: token.id } : {}) };
   }
 
   /** Sign-out: the cookie value stops working everywhere at once. */
@@ -162,7 +170,7 @@ export function policyFromEnv(env: NodeJS.ProcessEnv = process.env, sessions: Se
   };
 }
 
-export const authRequired = (policy: AccessPolicy) => policy.tokens.length > 0;
+export const authRequired = (policy: AccessPolicy) => policy.tokens.length > 0 || !!policy.accounts?.enabled;
 
 /** "Example.com:4000" → "example.com"; "[::1]:4000" → "[::1]". */
 export function hostname(hostHeader: string | undefined): string {
@@ -226,10 +234,13 @@ export function principalForToken(token: string, policy: AccessPolicy): Principa
 export function identify(req: Pick<IncomingMessage, 'headers'>, policy: AccessPolicy): Principal | null {
   if (!authRequired(policy)) return LOCAL_ADMIN;
   const auth = req.headers.authorization ?? '';
-  if (auth.startsWith('Bearer ')) return principalForToken(auth.slice(7).trim(), policy);
+  if (auth.startsWith('Bearer ')) {
+    const raw = auth.slice(7).trim();
+    return principalForToken(raw, policy) ?? policy.accounts?.principalForApiToken(raw) ?? null;
+  }
   const cookie = parseCookies(req.headers.cookie)[SESSION_COOKIE];
   if (!cookie) return null;
-  return policy.sessions.resolve(cookie, policy.tokens);
+  return policy.sessions.resolve(cookie, policy.accounts ? [...policy.tokens, ...policy.accounts.credentials()] : policy.tokens);
 }
 
 /** Kept for callers that only need yes/no. */
@@ -242,9 +253,14 @@ export const can = (p: Principal | null, perm: Permission) => !!p && ROLE_PERMIS
 const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/secrets(\/|$)/, 'admin'],
   [/^\/api\/audit(\/|$)/, 'admin'],
+  [/^\/api\/users(\/|$)/, 'admin'],
   [/^\/api\/notifications(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
+  // Own account: any signed-in user.
+  ['POST', /^\/api\/auth\/password$/, 'view'],
+  ['POST', /^\/api\/me\/tokens$/, 'view'],
+  ['DELETE', /^\/api\/me\/tokens\/tok_[a-f0-9]+$/, 'view'],
   ['POST', /^\/api\/runs\/start$/, 'run'],
   ['POST', /^\/api\/runs\/[\w-]+\/abort$/, 'run'],
   ['POST', /^\/api\/runs\/[\w-]+\/retest$/, 'run'],
@@ -310,7 +326,7 @@ export function checkRequest(
   const p = req.path;
   const isPublic = p === '/' || /^\/[a-z-]+\/[A-Za-z]+\.html$/.test(p) || p.startsWith('/app/')
     || p.startsWith('/css/') || p.startsWith('/js/') || p.startsWith('/vendor/')
-    || p === '/api/auth/login' || p === '/api/auth/logout' || p === '/api/auth/status'
+    || p === '/api/auth/login' || p === '/api/auth/logout' || p === '/api/auth/status' || p === '/api/auth/setup'
     || p === '/api/health' || p === '/api/hooks/trigger';
   if (isPublic) return { ok: true, principal };
   if (!principal) return { ok: false, status: 401, error: 'Authentication required' };

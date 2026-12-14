@@ -64,6 +64,7 @@ export function buildNav(project, user, counts = {}) {
       { path: '/settings/ai', label: 'AI accounts', icon: 'psychology' },
       { path: '/settings/exports', label: 'Exports & API collection', icon: 'download' },
       { path: '/settings/project', label: 'Project settings', icon: 'tune', perm: 'admin' },
+      { path: '/settings/account', label: 'My account & tokens', icon: 'person' },
     ] },
   );
   // Hide what the role cannot use at all (server still enforces). Execute/PR stay visible but gated for viewers.

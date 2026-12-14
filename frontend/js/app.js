@@ -24,7 +24,7 @@ async function boot() {
   shell();
   window.addEventListener('hashchange', route);
   listen('project', () => { renderNav(); route(); });
-  onSocket((m) => { if (m.type === 'run:status' || m.type === 'runs') refreshCounts(); });
+  onSocket((m) => { if (['run:started', 'run:finished', 'run:begin'].includes(m.type)) refreshCounts(); });
   refreshCounts();
   route();
 }
@@ -118,7 +118,7 @@ function renderNav() {
   const p = state.project;
   render($('.nav-project', root), p
     ? html`<button class="project-btn" data-act="project" aria-haspopup="menu">${icon(PLATFORM_ICON[p.platforms[0]] || 'folder', 'sm')}
-        <span class="col grow" style="gap:0"><span class="label-sm muted">${platformLabel(p)} · ${p.tool}</span><span class="label-lg truncate">${p.name}</span></span>${icon('unfold_more', 'sm muted')}</button>`
+        <span class="col grow" style="gap:0"><span class="label-sm muted">${platformLabel(p)} · ${p.tool[0].toUpperCase() + p.tool.slice(1)}</span><span class="label-lg truncate">${p.name}</span></span>${icon('unfold_more', 'sm muted')}</button>`
     : html`<a class="btn primary" style="width:100%" href="#/projects/new">${icon('add', 'sm')} Create project</a>`);
   navGroups = p ? buildNav(p, { permissions: state.permissions }, state.counts) : [];
   const collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]'));

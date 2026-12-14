@@ -22,6 +22,8 @@ import {
   SessionStore, tokenEntryFor, type Principal,
 } from './lib/security';
 import { api } from './routes';
+import { core } from './api/core';
+import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
 import { syncDigests } from './services/chat';
@@ -38,6 +40,14 @@ const savedSessions = (() => { try { return JSON.parse(fs.readFileSync(SESSIONS_
 const policy = policyFromEnv(process.env, new SessionStore(savedSessions, (records) => {
   try { writeJsonAtomic(SESSIONS_FILE, records); } catch (e) { console.error('[auth] could not save sessions:', (e as Error).message); }
 }));
+// User accounts. TF_AUTH=off keeps the old single-user local mode (no sign-in) for solo/dev use.
+const AUTH_OFF = (process.env.TF_AUTH ?? '').toLowerCase() === 'off';
+policy.accounts = {
+  enabled: !AUTH_OFF,
+  credentials: () => users.credentials(),
+  principalForApiToken: (raw) => users.principalForApiToken(raw),
+};
+const isLoopback = (ip?: string) => !!ip && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
 app.use((req, res, next) => {
   const v = checkRequest({ method: req.method, path: req.path, headers: req.headers }, policy);
   if (v.ok) {
@@ -63,15 +73,44 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.get('/api/auth/status', (_req, res) => {
+app.get('/api/auth/status', (req, res) => {
   const p = res.locals.principal as Principal | null;
+  const setupRequired = !AUTH_OFF && users.count() === 0;
   res.json({
     required: authRequired(policy),
-    authenticated: !!p,
-    user: p ? { name: p.name, role: p.role } : null,
-    permissions: p ? ROLE_PERMISSIONS[p.role] : [],
+    authenticated: !!p && !setupRequired,
+    setupRequired,
+    tokensEnabled: policy.tokens.length > 0,
+    user: p ? { id: p.id, name: p.name, role: p.role } : null,
+    permissions: p && !setupRequired ? ROLE_PERMISSIONS[p.role] : [],
+    adminUrl: config.adminPort ? `${req.protocol}://${(req.headers.host ?? 'localhost').replace(/:\d+$/, '')}:${config.adminPort}/` : null,
   });
 });
+
+/**
+ * First run: create the initial admin. Only while no user exists, and only from this machine
+ * (loopback) or with the TF_API_TOKEN admin token, so nobody on the network can claim the install.
+ */
+app.post('/api/auth/setup', express.json({ limit: '4kb' }), (req, res) => {
+  if (AUTH_OFF || users.count() > 0) return res.status(409).json({ error: 'Setup is already complete. Sign in instead.' });
+  const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/, '');
+  const adminToken = !!bearer && tokenEntryFor(bearer, policy)?.role === 'admin';
+  if (!isLoopback(req.socket.remoteAddress) && !adminToken) {
+    return res.status(403).json({ error: 'Create the first admin from the server itself (http://localhost), or send the TF_API_TOKEN admin token.' });
+  }
+  try {
+    const u = users.create({ ...req.body, role: 'admin', projects: ['*'] }, 'setup');
+    const rec = users.get(u.id)!;
+    const sid = policy.sessions.create({ fp: userFingerprint(rec) });
+    setSessionCookie(req, res, sid);
+    audit({ actor: u.name, role: 'admin', method: 'POST', path: '/api/auth/setup', status: 200, ip: req.socket.remoteAddress });
+    return res.json({ ok: true, user: u });
+  } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
+});
+function setSessionCookie(req: express.Request, res: express.Response, sid: string) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`);
+}
 
 // Login brute-force guard: 10 failed attempts per IP per 10 minutes.
 const failures = new Map<string, { count: number; until: number }>();
@@ -80,21 +119,21 @@ app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
   const ip = req.socket.remoteAddress ?? '?';
   const f = failures.get(ip);
   if (f && f.count >= 10 && f.until > Date.now()) return res.status(429).json({ error: 'Too many failed sign-in attempts. Try again in a few minutes.' });
-  const entry = tokenEntryFor(String(req.body?.token ?? ''), policy);
+  const viaPassword = req.body?.username !== undefined;
+  const user = viaPassword ? users.authenticate(String(req.body.username ?? ''), String(req.body.password ?? '')) : null;
+  const entry = viaPassword ? (user ? { name: user.name, role: user.role, id: user.id, fp: userFingerprint(user) } : null) : tokenEntryFor(String(req.body?.token ?? ''), policy);
   if (!entry) {
     const cur = f && f.until > Date.now() ? f : { count: 0, until: Date.now() + 10 * 60_000 };
     cur.count++;
     failures.set(ip, cur);
-    audit({ actor: 'anonymous', role: '-', method: 'POST', path: '/api/auth/login', status: 401, ip, detail: 'invalid token' });
-    return res.status(401).json({ error: 'Invalid access token' });
+    audit({ actor: 'anonymous', role: '-', method: 'POST', path: '/api/auth/login', status: 401, ip, detail: viaPassword ? 'invalid credentials' : 'invalid token' });
+    return res.status(401).json({ error: viaPassword ? 'Wrong username or password, or the account is disabled.' : 'Invalid access token' });
   }
   failures.delete(ip);
-  const principal: Principal = { name: entry.name, role: entry.role };
+  const principal: Principal = { name: entry.name, role: entry.role, ...(entry.id ? { id: entry.id } : {}) };
   // Signing in again replaces this browser's previous session rather than leaving it valid.
   policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
-  const sid = policy.sessions.create(entry);
-  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`);
+  setSessionCookie(req, res, policy.sessions.create(entry));
   audit({ actor: principal.name, role: principal.role, method: 'POST', path: '/api/auth/login', status: 200, ip });
   return res.json({ ok: true, user: principal });
 });
@@ -150,6 +189,7 @@ app.get('/:dir/:file', (req, res, next) => {
   serveScreen(dir, file, res);
 });
 app.use('/app', express.static(path.join(FRONTEND_DIR, 'app'), { etag: false, maxAge: 0 }));
+app.use('/api', core);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {
   dotfiles: 'deny',

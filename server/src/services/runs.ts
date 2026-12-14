@@ -18,6 +18,8 @@ const MARKER = '@@tf@@';
 export const BASELINES_DIR = path.join(FRAMEWORK_DIR, 'baselines');
 
 export interface RunRequest {
+  /** Owning project (set by the server from the route). Runs from before projects existed belong to 'default'. */
+  projectId?: string;
   envId?: string;
   targetUrl?: string;
   types?: string[];
@@ -140,8 +142,8 @@ class RunManager {
     return plan;
   }
 
-  list(limit = 50) {
-    return [...this.runs.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  list(limit = 50, projectId?: string) {
+    return [...this.runs.values()].filter((r) => !projectId || runProject(r) === projectId).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
   }
 
   get(id: string) {
@@ -152,8 +154,8 @@ class RunManager {
     return this.list(500).find(filter);
   }
 
-  active() {
-    return [...this.runs.values()].filter((r) => r.status === 'running' || r.status === 'queued');
+  active(projectId?: string) {
+    return [...this.runs.values()].filter((r) => (r.status === 'running' || r.status === 'queued') && (!projectId || runProject(r) === projectId));
   }
 
   frame(runId: string, testId: string) {
@@ -537,8 +539,9 @@ export function runSummary(r: RunRec) {
     id: r.id, label: r.label, trigger: r.trigger, status: r.status, env: r.env, createdAt: r.createdAt,
     startedAt: r.startedAt, finishedAt: r.finishedAt, durationMs: r.durationMs ?? (r.startedAt ? Date.now() - r.startedAt : 0),
     total: r.total, counts: r.counts, projects: r.projects, workers: r.workers, command: r.command, reportUrl: r.reportUrl,
-    error: r.error, request: r.request, actor: r.request.actor ?? 'local',
+    error: r.error, request: r.request, actor: r.request.actor ?? 'local', projectId: runProject(r),
   };
 }
 
+export const runProject = (r: { request: RunRequest }) => r.request.projectId ?? 'default';
 export const runs = new RunManager();
