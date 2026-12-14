@@ -28,6 +28,7 @@ import { tcApi } from './api/testcases';
 import { runApi } from './api/project-runs';
 import { qualityApi } from './api/quality';
 import { workspaceApi } from './api/workspace';
+import { adminApi } from './api/admin';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
@@ -53,11 +54,16 @@ policy.accounts = {
   credentials: () => users.credentials(),
   principalForApiToken: (raw) => users.principalForApiToken(raw),
 };
+const onAdminPort = (req: express.Request) => !!config.adminPort && req.socket.localPort === config.adminPort;
 const isLoopback = (ip?: string) => !!ip && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
 app.use((req, res, next) => {
   const v = checkRequest({ method: req.method, path: req.path, headers: req.headers }, policy);
   if (v.ok) {
     res.locals.principal = v.principal;
+    // The Admin console port serves admins only (sign-in and status stay open so the login page works).
+    if (onAdminPort(req) && req.path.startsWith('/api/') && !req.path.startsWith('/api/auth/') && authRequired(policy) && v.principal?.role !== 'admin') {
+      return res.status(403).json({ error: 'The Admin console is for admins. Use the workspace instead.' });
+    }
     // Audit every state change (and every denied one below) with who did it.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.path.startsWith('/api/') && !req.path.startsWith('/api/auth/')) {
       const fullPath = req.path; // capture now: routers rewrite req.path for mounted sub-apps
@@ -89,6 +95,7 @@ app.get('/api/auth/status', (req, res) => {
     tokensEnabled: policy.tokens.length > 0,
     user: p ? { id: p.id, name: p.name, role: p.role } : null,
     permissions: p && !setupRequired ? ROLE_PERMISSIONS[p.role] : [],
+    workspacePort: config.port,
     adminUrl: config.adminPort ? `${req.protocol}://${(req.headers.host ?? 'localhost').replace(/:\d+$/, '')}:${config.adminPort}/` : null,
   });
 });
@@ -201,6 +208,7 @@ app.use('/api/projects/:pid', tcApi);
 app.use('/api/projects/:pid', runApi);
 app.use('/api/projects/:pid', qualityApi);
 app.use('/api/projects/:pid', workspaceApi);
+app.use('/api', adminApi);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {
   dotfiles: 'deny',
@@ -216,6 +224,15 @@ try {
 } catch { /* trace viewer optional: UI falls back to trace.playwright.dev */ }
 
 const server = http.createServer(app);
+
+// ── Admin console: a separate port, same API and sessions. Its root serves admin.html instead of the workspace. ──
+const adminApp = express();
+adminApp.disable('x-powered-by');
+adminApp.get('/', (_req, res) => {
+  res.set({ 'Content-Security-Policy': SPA_CSP, 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN', 'X-Content-Type-Options': 'nosniff' }).sendFile(path.join(FRONTEND_DIR, 'admin.html'));
+});
+adminApp.use(app);
+const adminServer = config.adminPort && config.adminPort !== config.port ? http.createServer(adminApp) : null;
 // AI generation (model call + up to 3 validate/repair rounds) can outlast Node's 5-minute default.
 server.requestTimeout = 20 * 60_000;
 hub.attach(server, (req) => {
@@ -228,6 +245,10 @@ syncDigests();
 runs.setDeviceResolver((req, id, label) => deviceLab.resolveForRun(req, id, label));
 startDeviceWatch();
 
+adminServer?.listen(config.adminPort, config.host, () => {
+  const shown = ['127.0.0.1', '::1'].includes(config.host) ? 'localhost' : config.host;
+  console.log(`[testforge] admin console on http://${shown}:${config.adminPort}`);
+}).on('error', (e) => console.error(`[testforge] admin console could not listen on ${config.adminPort}: ${e.message}`));
 server.listen(config.port, config.host, () => {
   const shown = ['127.0.0.1', '::1'].includes(config.host) ? 'localhost' : config.host;
   console.log(`[testforge] control plane on http://${shown}:${config.port}  (ws: /ws)`);

@@ -131,7 +131,8 @@ export function checkSchedule(cron: string, timezone = 'UTC') {
  * Validates and normalises agent input. `base` supplies values for fields the input omits (edits).
  * `envExists` guards against unknown environments; `maxWorkers` caps parallelism.
  */
-export function normaliseAgent(input: Record<string, any>, opts: { envExists: (id: string) => boolean; maxWorkers: number; base?: AgentSpec }): AgentSpec {
+export function normaliseAgent(input: Record<string, any>, opts: { envExists: (id: string) => boolean; maxWorkers: number; base?: AgentSpec; project?: { types: string[]; mobile: boolean } }): AgentSpec {
+  const proj = opts.project;
   const b = opts.base;
   const v = { ...(b ?? {}), ...(input ?? {}) } as Record<string, any>;
 
@@ -140,10 +141,11 @@ export function normaliseAgent(input: Record<string, any>, opts: { envExists: (i
   const description = String(v.description ?? '').trim().slice(0, 300);
 
   const envId = String(v.envId ?? '').trim();
-  if (!envId || !opts.envExists(envId)) throw new Error(`Unknown environment "${envId}"`);
+  // Project agents test the project's own base URL unless an environment is picked.
+  if ((!proj && !envId) || (envId && !opts.envExists(envId))) throw new Error(`Unknown environment "${envId}"`);
 
-  const suites = pick(v.suites, SUITES, 'suite');
-  const browsers = pick(v.browsers, BROWSERS, 'browser');
+  const suites = proj ? pick(v.suites, proj.types, 'type of testing') : pick(v.suites, SUITES, 'suite');
+  const browsers = proj?.mobile ? [] : pick(v.browsers, BROWSERS, 'browser');
   const checks = pick(v.checks, CHECK_ORDER, 'check');
 
   const scopeIn = (v.scope ?? {}) as AgentScope;
@@ -156,9 +158,10 @@ export function normaliseAgent(input: Record<string, any>, opts: { envExists: (i
   const badFile = files.find((f) => !FILE_RE.test(f) || f.includes('..'));
   if (badFile) throw new Error(`Test scope must be a folder or spec under tests/, e.g. tests/smoke or tests/e2e/cart.spec.ts:12: ${badFile}`);
 
+  if (proj && files.length) throw new Error('Project agents select test cases by type or tag, not by file');
   if (!suites.length && !files.length && !grep) throw new Error('Pick at least one suite, or scope the agent to test cases');
   const apiOnly = (suites.length === 1 && suites[0] === 'api') || (!suites.length && files.length > 0 && files.every((f) => f.includes('.api.spec.')));
-  if (!browsers.length && !apiOnly) throw new Error('Pick at least one browser or viewport');
+  if (!browsers.length && !apiOnly && !proj?.mobile) throw new Error('Pick at least one browser or viewport');
 
   const g = { ...DEFAULT_GATES, ...(b?.gates ?? {}), ...(v.gates ?? {}) };
   const gates: Gates = {

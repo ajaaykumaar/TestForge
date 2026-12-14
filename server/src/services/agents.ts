@@ -15,9 +15,16 @@ import { JsonStore } from '../lib/json-store';
 import { post, slackEscape, validWebhook } from './notify';
 import { runs, type RunRec, type RunRequest } from './runs';
 import { environments, secrets } from './settings';
+import { projects, isMobile, type Project } from './projects';
+import { testCases } from './testcases';
+import { projectRunRequest, tcResults } from '../api/project-runs';
 
 export interface QaAgent extends AgentSpec {
   id: string;
+  /** Set for project agents: they run the project's Cucumber cases (by type / tag) instead of legacy suites. */
+  projectId?: string;
+  /** Mobile project agents: the build to install and the device targets. */
+  app?: { buildId: string; targets: string[] };
   createdBy: string; createdAt: number;
   updatedBy: string; updatedAt: number;
 }
@@ -61,8 +68,23 @@ class AgentService {
     this.syncSchedules();
   }
 
-  list() {
-    return agentStore.get().agents.map((a) => this.view(a));
+  list(projectId?: string) {
+    return agentStore.get().agents.filter((a) => projectId === undefined || a.projectId === projectId).map((a) => this.view(a));
+  }
+
+  private projectOpts(projectId?: string) {
+    if (!projectId) return {};
+    const p = projects.get(projectId);
+    return { project: { types: p.testTypes, mobile: isMobile(p) } };
+  }
+
+  private appOf(input: Record<string, any>, projectId: string | undefined, base?: QaAgent['app']) {
+    if (!projectId || !isMobile(projects.get(projectId))) return undefined;
+    const a = (input.app ?? base ?? {}) as { buildId?: unknown; targets?: unknown };
+    const buildId = String(a.buildId ?? '').trim();
+    const targets = (Array.isArray(a.targets) ? a.targets : []).map(String).filter(Boolean).slice(0, 20);
+    if (!buildId || !targets.length) throw new Error('Mobile agents need an app build and at least one device target');
+    return { buildId, targets };
   }
 
   get(id: string) {
@@ -87,10 +109,12 @@ class AgentService {
   }
 
   create(input: Record<string, any>, actor: string) {
-    const spec = normaliseAgent(input, { envExists: (id) => !!environments.raw(id), maxWorkers: config.maxWorkers });
-    if (agentStore.get().agents.some((a) => a.name.toLowerCase() === spec.name.toLowerCase())) throw new Error(`An agent named "${spec.name}" already exists`);
+    const projectId = typeof input.projectId === 'string' && input.projectId ? input.projectId : undefined;
+    const spec = normaliseAgent(input, { envExists: (id) => !!environments.raw(id), maxWorkers: config.maxWorkers, ...this.projectOpts(projectId) });
+    if (agentStore.get().agents.some((a) => a.projectId === projectId && a.name.toLowerCase() === spec.name.toLowerCase())) throw new Error(`An agent named "${spec.name}" already exists`);
     const now = Date.now();
-    const agent: QaAgent = { ...spec, id: 'agt_' + randomBytes(4).toString('hex'), createdBy: actor, createdAt: now, updatedBy: actor, updatedAt: now };
+    const app = this.appOf(input, projectId);
+    const agent: QaAgent = { ...spec, ...(projectId ? { projectId } : {}), ...(app ? { app } : {}), id: 'agt_' + randomBytes(4).toString('hex'), createdBy: actor, createdAt: now, updatedBy: actor, updatedAt: now };
     agentStore.update((d) => { d.agents.push(agent); });
     this.syncSchedules();
     this.broadcast();
@@ -99,9 +123,10 @@ class AgentService {
 
   update(id: string, input: Record<string, any>, actor: string) {
     const cur = this.get(id);
-    const spec = normaliseAgent(input, { envExists: (e) => !!environments.raw(e), maxWorkers: config.maxWorkers, base: cur });
-    if (agentStore.get().agents.some((a) => a.id !== id && a.name.toLowerCase() === spec.name.toLowerCase())) throw new Error(`An agent named "${spec.name}" already exists`);
-    const next: QaAgent = { ...cur, ...spec, id, updatedBy: actor, updatedAt: Date.now() };
+    const spec = normaliseAgent(input, { envExists: (e) => !!environments.raw(e), maxWorkers: config.maxWorkers, base: cur, ...this.projectOpts(cur.projectId) });
+    if (agentStore.get().agents.some((a) => a.id !== id && a.projectId === cur.projectId && a.name.toLowerCase() === spec.name.toLowerCase())) throw new Error(`An agent named "${spec.name}" already exists`);
+    const app = this.appOf(input, cur.projectId, cur.app);
+    const next: QaAgent = { ...cur, ...spec, ...(app ? { app } : {}), id, updatedBy: actor, updatedAt: Date.now() };
     agentStore.update((d) => { d.agents = d.agents.map((a) => (a.id === id ? next : a)); });
     this.syncSchedules();
     this.broadcast();
@@ -169,6 +194,7 @@ class AgentService {
 
   // ── pipeline ──────────────────────────────────────────────────────
   private async pipeline(agent: QaAgent, exec: AgentExecution) {
+    if (agent.projectId) return this.projectPipeline(agent, exec, projects.get(agent.projectId));
     const ctl = active.get(agent.id)!;
     const env = environments.get(agent.envId);
     if (!env) throw new Error(`Environment "${agent.envId}" no longer exists`);
@@ -260,6 +286,86 @@ class AgentService {
     return this.finishWithNotify(agent, exec, ok, run);
   }
 
+  /** Project agents: preflight the app URL, run the project's Cucumber cases, triage failures by test case, gates. */
+  private async projectPipeline(agent: QaAgent, exec: AgentExecution, p: Project) {
+    const ctl = active.get(agent.id)!;
+    const mobile = isMobile(p);
+    const env = agent.envId ? environments.get(agent.envId) : undefined;
+    if (agent.envId && !env) throw new Error(`Environment "${agent.envId}" no longer exists`);
+    const baseURL = env?.baseURL ?? p.baseUrl;
+    const step = (c: StepResult['check']) => exec.steps.find((s) => s.check === c);
+    const begin = (s: StepResult | undefined) => { if (s) { s.status = 'running'; s.startedAt = Date.now(); this.save(exec); } return s; };
+    const end = (s: StepResult | undefined, status: StepStatus, detail?: string) => { if (s) { s.status = status; s.detail = detail; s.finishedAt = Date.now(); this.save(exec); } };
+    const startRun = async (s: StepResult, body: Record<string, any>) => {
+      testCases.sync(p);
+      const req = projectRunRequest(p, {
+        envId: agent.envId || undefined, browsers: agent.browsers, workers: agent.workers, grep: agent.scope.grep,
+        buildId: agent.app?.buildId, targets: agent.app?.targets, approvedOnly: true, trigger: `Agent · ${exec.trigger}`, ...body,
+      }, exec.actor);
+      const run = runs.start({ ...req, agentId: agent.id });
+      s.runId = run.id; ctl.runId = run.id; this.save(exec);
+      const done = await waitForRun(run.id);
+      ctl.runId = undefined;
+      return done;
+    };
+
+    const pre = begin(step('preflight'));
+    if (pre) {
+      if (mobile || !baseURL) end(pre, 'skipped', mobile ? 'Native app: devices are checked when the run starts' : 'No base URL set on the project');
+      else {
+        const t0 = Date.now();
+        try {
+          const r = await fetch(baseURL, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+          if (r.status >= 500) { end(pre, 'failed', `${baseURL} answered ${r.status}`); exec.verdict = 'Environment unhealthy; cases not started'; return this.finishWithNotify(agent, exec, false); }
+          end(pre, 'passed', `${baseURL} answered ${r.status} in ${Date.now() - t0} ms`);
+        } catch (e) {
+          end(pre, 'failed', `${baseURL} unreachable: ${(e as Error).message}`);
+          exec.verdict = 'Environment unreachable; cases not started';
+          return this.finishWithNotify(agent, exec, false);
+        }
+      }
+    }
+    end(step('freshAuth'), 'skipped', 'Cucumber scenarios sign in through their own Background steps');
+
+    const suites = begin(step('suites'))!;
+    if (ctl.aborted) return;
+    const run = await startRun(suites, { types: agent.suites, retries: agent.retries, label: `Agent · ${agent.name}` });
+    exec.runId = run.id;
+    const c = run.counts;
+    const counts = `${c.passed} passed · ${c.failed} failed · ${c.flaky} flaky · ${c.skipped} skipped`;
+    if (run.status === 'aborted' || ctl.aborted) { end(suites, 'failed', `Aborted · ${counts}`); exec.verdict = 'Aborted'; return; }
+    if (run.status === 'error') { end(suites, 'failed', run.error || 'The run could not start (see run log)'); exec.verdict = 'Run errored'; return this.finishWithNotify(agent, exec, false, run); }
+    if (run.total === 0) { end(suites, 'failed', 'No approved test cases matched the selected types'); exec.verdict = 'Nothing to test'; return this.finishWithNotify(agent, exec, false, run); }
+    end(suites, run.status === 'passed' || run.status === 'flaky' ? 'passed' : 'failed', counts);
+
+    let triage: { confirmedFailures: number; recovered: number } | undefined;
+    const tri = begin(step('triage'));
+    if (tri) {
+      const failed = tcResults(run).filter((r) => r.status === 'failed').map((r) => r.tcId);
+      if (!failed.length) end(tri, 'skipped', 'No failures to triage');
+      else if (ctl.aborted) end(tri, 'skipped', 'Aborted');
+      else {
+        const ids = failed.slice(0, TRIAGE_CAP);
+        const r = await startRun(tri, { tcIds: ids, retries: 0, workers: Math.min(agent.workers, 4), label: `${agent.name} · triage` });
+        const passedNow = new Set(tcResults(r).filter((x) => x.status === 'passed').map((x) => x.tcId));
+        const recovered = ids.filter((id) => passedNow.has(id)).length;
+        const confirmed = failed.length - recovered;
+        triage = { confirmedFailures: confirmed, recovered };
+        end(tri, confirmed ? 'failed' : 'passed', `${confirmed} case(s) still failing, ${recovered} passed on re-run (flaky)${failed.length > TRIAGE_CAP ? `; first ${TRIAGE_CAP} re-run` : ''}`);
+      }
+    }
+
+    let ok: boolean;
+    const gate = begin(step('gates'));
+    if (gate) {
+      const results = evaluateGates({ counts: run.counts, durationMs: run.durationMs ?? 0 }, agent.gates, triage);
+      ok = results.every((g) => g.ok);
+      end(gate, ok ? 'passed' : 'failed', results.map((g) => `${g.ok ? '✓' : '✗'} ${g.text}`).join(' · '));
+    } else ok = triage ? triage.confirmedFailures === 0 : run.status === 'passed' || run.status === 'flaky';
+    exec.verdict = ok ? `Passed · ${counts}` : `Failed · ${counts}`;
+    return this.finishWithNotify(agent, exec, ok, run);
+  }
+
   private async finishWithNotify(agent: QaAgent, exec: AgentExecution, ok: boolean, run?: RunRec) {
     exec.status = ok ? 'passed' : 'failed';
     const n = exec.steps.find((s) => s.check === 'notify');
@@ -272,7 +378,7 @@ class AgentService {
     else {
       const link = config.publicUrl && run ? ` · <${config.publicUrl.replace(/\/+$/, '')}/test-results-analysis/TestResultsAnalysis.html?run=${run.id}|report>` : '';
       const lines = exec.steps.filter((s) => s.check !== 'notify').map((s) => `${s.status === 'passed' ? '✅' : s.status === 'failed' ? '❌' : '⏭️'} *${s.label}* ${slackEscape(s.detail ?? '')}`);
-      const text = `${ok ? '✅' : '❌'} QA agent *${slackEscape(agent.name)}* ${ok ? 'passed' : 'failed'} on ${slackEscape(environments.get(agent.envId)?.name ?? agent.envId)}${link}\n${lines.join('\n')}`;
+      const text = `${ok ? '✅' : '❌'} QA agent *${slackEscape(agent.name)}* ${ok ? 'passed' : 'failed'} on ${slackEscape(agent.projectId ? (agent.envId ? environments.get(agent.envId)?.name ?? agent.envId : projects.list().find((x) => x.id === agent.projectId)?.name ?? agent.projectId) : environments.get(agent.envId)?.name ?? agent.envId)}${link}\n${lines.join('\n')}`;
       const r = await post(url, { text, unfurl_links: false });
       n.status = r.sent ? 'passed' : 'failed';
       n.detail = r.sent ? 'Verdict posted to Slack' : r.error;

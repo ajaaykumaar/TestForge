@@ -329,6 +329,28 @@ export async function transitionIssue(trackerId: string, key: string, to: 'done'
   return { key, status: to === 'done' ? 'closed' : 'open' };
 }
 
+/**
+ * Assigns a story on the board. Jira wants the person's accountId (Cloud) or user name (Data Center);
+ * GitHub wants a login. Pass null to unassign.
+ */
+export async function assignIssue(trackerId: string, key: string, who: string | null, comment?: string) {
+  const t = ready(trackerId);
+  if (t === 'jira') {
+    const k = jiraKey(key);
+    const body = jiraCfg().deployment === 'datacenter' ? { name: who } : { accountId: who };
+    await jira('PUT', `/rest/api/${jiraApi()}/issue/${k}/assignee`, body);
+    if (comment) await commentIssue(t, k, comment);
+    return { key: k, assignee: who };
+  }
+  const n = ghNumber(key);
+  const cur = await gh<{ assignees?: { login: string }[] }>('GET', `/issues/${n}`);
+  const old = (cur.assignees ?? []).map((a) => a.login).filter((l) => l !== who);
+  if (old.length) await gh('DELETE', `/issues/${n}/assignees`, { assignees: old });
+  if (who) await gh('POST', `/issues/${n}/assignees`, { assignees: [who] });
+  if (comment) await commentIssue(t, key, comment);
+  return { key, assignee: who };
+}
+
 export async function fileBug(trackerId: string, runId: string, findingId: string, actor: string) {
   const t = ready(trackerId);
   const already = bugs.find(runId, findingId, t);

@@ -11,7 +11,8 @@ import { defects } from '../services/defects';
 import { assistantReply } from '../services/assistant';
 import { users } from '../services/users';
 import { projectOf, projectScope } from './core';
-import type { Project } from '../services/projects';
+import { isMobile, type Project } from '../services/projects';
+import { agents } from '../services/agents';
 
 export const workspaceApi = express.Router({ mergeParams: true });
 workspaceApi.use(projectScope);
@@ -32,7 +33,7 @@ workspaceApi.get('/backlog', h((_req, res) => {
     const cs = cases.filter((c) => c.storyKey === s.key);
     return {
       key: s.key, title: s.title, epic: s.epic, sprint: s.sprint, status: s.source?.status, tracker: s.source?.tracker, url: s.source?.url,
-      assignee: s.assignee, owner: (s as { owner?: string }).owner, criteria: !!s.criteria, importedAt: s.source?.importedAt,
+      assignee: s.assignee, owner: s.owner, criteria: !!s.criteria, importedAt: s.source?.importedAt,
       cases: cs.length, automated: cs.filter((c) => c.automation === 'automated').length,
       passed: cs.filter((c) => c.lastRun?.status === 'passed' || c.lastManual?.result === 'pass').length,
       failed: cs.filter((c) => c.lastRun?.status === 'failed' || c.lastManual?.result === 'fail').length,
@@ -77,15 +78,44 @@ workspaceApi.get('/my-tasks', h((_req, res) => {
   const names = new Set([actorName(res), u?.name, u?.username, u?.email].filter(Boolean).map((x) => String(x).toLowerCase()));
   const mine = (v?: string) => !!v && names.has(v.toLowerCase());
   const cases = testCases.list(p.id);
-  const stories = workItems.list().filter((s) => (s.project === p.id || cases.some((c) => c.storyKey === s.key)) && (mine((s as { owner?: string }).owner) || mine(s.assignee) || (!!s.assigneeId && (s.assigneeId === u?.tracker?.jira || s.assigneeId === u?.tracker?.github))));
+  const stories = workItems.list().filter((s) => (s.project === p.id || cases.some((c) => c.storyKey === s.key)) && (mine(s.owner) || mine(s.assignee) || (!!s.assigneeId && (s.assigneeId === u?.tracker?.jira || s.assigneeId === u?.tracker?.github))));
   return {
     me: { name: actorName(res) },
     stories: stories.map((s) => {
       const cs = cases.filter((c) => c.storyKey === s.key);
-      return { key: s.key, title: s.title, epic: s.epic, status: s.source?.status, url: s.source?.url, cases: cs.length, done: cs.filter((c) => c.lastRun?.status === 'passed' || c.lastManual?.result === 'pass').length, dueAt: (s as { dueAt?: string }).dueAt };
+      return { key: s.key, title: s.title, epic: s.epic, status: s.source?.status, url: s.source?.url, cases: cs.length, done: cs.filter((c) => c.lastRun?.status === 'passed' || c.lastManual?.result === 'pass').length, dueAt: s.dueAt };
     }),
     review: cases.filter((c) => mine(c.assignee) && ['draft', 'reviewed'].includes(c.status)).map((c) => ({ id: c.id, title: c.title, status: c.status, type: c.type, storyKey: c.storyKey })),
     manual: cases.filter((c) => mine(c.assignee) && c.automation !== 'automated' && !c.lastManual).map((c) => ({ id: c.id, title: c.title, type: c.type })),
     defects: defects.list(p.id).filter((d) => (mine(d.assignee) || mine(d.createdBy)) && !['closed'].includes(d.status)).map((d) => ({ id: d.id, title: d.title, status: d.status, severity: d.severity, tracker: d.tracker?.key, reportedByMe: mine(d.createdBy) })),
   };
 }));
+
+// ── QA agents (project-scoped) ───────────────────────────────────────
+const agentOf = (p: Project, id: string) => {
+  const a = agents.get(id);
+  if (a.projectId !== p.id) throw new HttpError(404, 'Agent not found in this project');
+  return a;
+};
+workspaceApi.get('/agents', h((_req, res) => {
+  const p = projectOf(res);
+  const list = agents.list(p.id);
+  const ids = new Set(list.map((a) => a.id));
+  const cat = agents.catalogue();
+  return {
+    agents: list,
+    executions: agents.executions(undefined, 300).filter((e) => ids.has(e.agentId)).slice(0, 40),
+    catalogue: { types: p.testTypes, browsers: cat.browsers, checks: cat.checks, mobile: isMobile(p), templates: cat.templates.map((t) => ({ ...t, suites: t.suites.filter((s) => p.testTypes.includes(s)) })) },
+  };
+}));
+workspaceApi.get('/agents/executions/:execId', h((req, res) => {
+  const p = projectOf(res);
+  const e = agents.execution(String(req.params.execId));
+  agentOf(p, e.agentId);
+  return e;
+}));
+workspaceApi.post('/agents', h((req, res) => { const p = projectOf(res); res.status(201); return agents.create({ ...(req.body ?? {}), projectId: p.id }, actorName(res)); }));
+workspaceApi.patch('/agents/:id', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); const { projectId: _ignored, ...body } = req.body ?? {}; return agents.update(String(req.params.id), body, actorName(res)); }));
+workspaceApi.delete('/agents/:id', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); agents.remove(String(req.params.id)); return { ok: true }; }));
+workspaceApi.post('/agents/:id/run', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); res.status(202); return agents.run(String(req.params.id), actorName(res)); }));
+workspaceApi.post('/agents/:id/abort', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); return agents.abort(String(req.params.id)); }));

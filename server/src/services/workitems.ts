@@ -24,6 +24,8 @@ export interface Story {
   project?: string;
   /** Tracker assignee (display name) and its id for write-back. */
   assignee?: string; assigneeId?: string;
+  /** TestForge assignment (Admin › Assignments): the QA who owns testing this story, and when it is due. */
+  owner?: string; ownerId?: string; dueAt?: string; assignedBy?: string; assignedAt?: string;
 }
 
 const store = new JsonStore<{ stories: Story[] }>('workitems.json', () => ({ stories: [] }));
@@ -31,6 +33,22 @@ const store = new JsonStore<{ stories: Story[] }>('workitems.json', () => ({ sto
 export const workItems = {
   list: () => store.get().stories,
   get: (key: string) => store.get().stories.find((s) => s.key === key.toUpperCase()),
+
+  /** Sets (or clears, with owner null) who tests the story and its due date. */
+  assign(key: string, a: { owner: string | null; ownerId?: string; dueAt?: string | null; by: string; assignee?: string; assigneeId?: string }) {
+    let out: Story | undefined;
+    store.update((d) => {
+      const st = d.stories.find((x) => x.key === key.toUpperCase());
+      if (!st) throw new Error(`Story ${key} is not imported`);
+      if (a.owner) Object.assign(st, { owner: a.owner, ownerId: a.ownerId, assignedBy: a.by, assignedAt: new Date().toISOString() });
+      else { delete st.owner; delete st.ownerId; delete st.assignedBy; delete st.assignedAt; }
+      if (a.dueAt !== undefined) { if (a.dueAt) st.dueAt = a.dueAt; else delete st.dueAt; }
+      if (a.assignee !== undefined) { st.assignee = a.assignee; st.assigneeId = a.assigneeId; }
+      st.updatedAt = new Date().toISOString();
+      out = { ...st };
+    });
+    return out!;
+  },
 
   /** Summary tree for the UI/MCP: registered stories merged with tags discovered in specs. */
   async tree() {

@@ -254,6 +254,7 @@ const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/secrets(\/|$)/, 'admin'],
   [/^\/api\/audit(\/|$)/, 'admin'],
   [/^\/api\/users(\/|$)/, 'admin'],
+  [/^\/api\/admin(\/|$)/, 'admin'],
   [/^\/api\/notifications(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
@@ -280,6 +281,10 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   // Backlog import: QA engineers. The assistant only answers (its actions call the normal endpoints): any signed-in user.
   ['POST', /^\/api\/projects\/[\w-]+\/backlog\/import$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/assistant$/, 'view'],
+  // Project QA agents: QA engineers create, edit, schedule, run and delete them.
+  ['POST', /^\/api\/projects\/[\w-]+\/agents(\/agt_[a-f0-9]+\/(run|abort))?$/, 'run'],
+  ['PATCH', /^\/api\/projects\/[\w-]+\/agents\/agt_[a-f0-9]+$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/agents\/agt_[a-f0-9]+$/, 'run'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],

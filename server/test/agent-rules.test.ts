@@ -72,3 +72,15 @@ test('agent endpoints need the run permission', () => {
   assert.equal(requiredPermission('POST', '/api/agents/agt_1a2b3c4d/abort'), 'run');
   assert.equal(requiredPermission('POST', '/api/agents/agt_1a2b3c4d/other'), 'admin');
 });
+
+test('project agents: types from the project, no environment needed, mobile needs no browsers', () => {
+  const project = { types: ['smoke', 'regression', 'accessibility'], mobile: false };
+  const a = normaliseAgent({ name: 'Nightly', suites: ['regression', 'accessibility'], browsers: ['chromium'] }, { ...opts, project });
+  assert.equal(a.envId, '');
+  assert.deepEqual(a.suites, ['smoke', 'regression', 'accessibility'].filter((s) => a.suites.includes(s)));
+  assert.throws(() => normaliseAgent({ name: 'x', suites: ['perf'], browsers: ['chromium'] }, { ...opts, project }), /Unknown type of testing/);
+  assert.throws(() => normaliseAgent({ name: 'x', suites: ['smoke'], browsers: ['chromium'], envId: 'nope' }, { ...opts, project }), /Unknown environment/);
+  assert.throws(() => normaliseAgent({ name: 'x', suites: ['smoke'], browsers: ['chromium'], scope: { files: ['tests/smoke'] } }, { ...opts, project }), /by type or tag/);
+  const m = normaliseAgent({ name: 'Android smoke', suites: ['smoke'] }, { ...opts, project: { ...project, mobile: true } });
+  assert.deepEqual(m.browsers, []);
+});

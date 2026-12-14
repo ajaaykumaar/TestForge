@@ -194,3 +194,12 @@ describe('UI sessions (AUTH-011)', () => {
     assert.equal(new SessionStore([{ idHash: 'x', fp: 1 }, 'junk', null]).size, 0, 'malformed records are dropped');
   });
 });
+it('admin console API is admin-only; project agents are QA (runner) actions', () => {
+  assert.equal(requiredPermission('GET', '/api/admin/overview'), 'admin');
+  assert.equal(requiredPermission('POST', '/api/admin/assignments'), 'admin');
+  assert.equal(requiredPermission('GET', '/api/projects/web/agents'), 'view');
+  assert.equal(requiredPermission('POST', '/api/projects/web/agents'), 'run');
+  assert.equal(requiredPermission('POST', '/api/projects/web/agents/agt_1a2b3c4d/run'), 'run');
+  assert.equal(requiredPermission('PATCH', '/api/projects/web/agents/agt_1a2b3c4d'), 'run');
+  assert.equal(requiredPermission('DELETE', '/api/projects/web/agents/agt_1a2b3c4d'), 'run');
+});
