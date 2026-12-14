@@ -137,6 +137,118 @@ server.registerTool('testforge_get_test_source', {
   annotations: { readOnlyHint: true },
 }, safe(async ({ file }) => ok((await api('GET', `/catalog/source?file=${encodeURIComponent(file.replace(/^framework\//, ''))}`)).source)));
 
+server.registerTool('testforge_retest_failures', {
+  title: 'Retest failed tests of a run',
+  description: 'Confirmation testing: re-runs only the failed tests of a run (or the given testIds) once, without retries, on the same environment. Waits for the result by default. Needs the runner role.',
+  inputSchema: { runId: z.string(), testIds: z.array(z.string()).optional(), wait: z.boolean().optional(), timeoutSec: z.number().optional() },
+}, safe(async ({ runId, testIds, wait, timeoutSec }) => {
+  const r = await api('POST', `/runs/${runId}/retest`, { testIds });
+  if (wait === false) return ok(r);
+  return ok(digest(await waitForRun(r.id, timeoutSec ?? 900)));
+}));
+
+// ── Exploratory testing ──────────────────────────────────────────────
+server.registerTool('testforge_explore', {
+  title: 'Exploratory testing: find bugs nobody wrote a test for',
+  description: 'Crawls the app as each role, fuzzes forms (XSS, SQL, long, unicode, negative values) and clicks through controls. Reports 5xx, broken links, JS errors, XSS, leaked stack traces, broken images, slow pages and WCAG violations as findings with steps and screenshots. Re-use the returned seed to replay the session. Needs the runner role.',
+  inputSchema: {
+    envId: z.string().optional(), roles: z.array(z.enum(['anonymous', 'customer', 'admin'])).optional(), start: z.string().optional(),
+    maxPages: z.number().optional(), maxActionsPerPage: z.number().optional(), seed: z.number().optional(), fuzz: z.boolean().optional(), a11y: z.boolean().optional(),
+    wait: z.boolean().optional(), timeoutSec: z.number().optional(),
+  },
+}, safe(async ({ wait, timeoutSec, ...body }) => {
+  const r = await api('POST', '/explore', body);
+  if (wait === false) return ok(r);
+  await waitForRun(r.id, timeoutSec ?? 1800);
+  return ok(await api('GET', `/runs/${r.id}/findings`));
+}));
+
+server.registerTool('testforge_get_findings', {
+  title: 'Bugs found by an exploratory run',
+  description: 'Findings of an exploratory run (severity, kind, page, steps, screenshot URL), plus which were already filed and which trackers are ready.',
+  inputSchema: { runId: z.string() },
+}, safe(async ({ runId }) => ok(await api('GET', `/runs/${runId}/findings`))));
+
+server.registerTool('testforge_file_bug', {
+  title: 'File a finding as a Jira / GitHub issue',
+  description: 'Creates a bug (once per finding and tracker) with severity, steps to reproduce, actual result and a link to the run; posts to Google Chat / Teams if subscribed. Needs the runner role.',
+  inputSchema: { runId: z.string(), findingId: z.string(), tracker: z.enum(['jira', 'github-issues']) },
+}, safe(async ({ runId, findingId, tracker }) => ok(await api('POST', `/runs/${runId}/findings/${encodeURIComponent(findingId)}/file`, { tracker }))));
+
+// ── Jira / GitHub Issues import ───────────────────────────────────────
+server.registerTool('testforge_list_epics', {
+  title: 'List epics (and their stories) from Jira or GitHub Issues',
+  description: 'Without epic: open epics of the configured Jira project / GitHub repo. With epic: its stories, including acceptance criteria and sprint.',
+  inputSchema: { tracker: z.enum(['jira', 'github-issues']), epic: z.string().optional() },
+}, safe(async ({ tracker, epic }) => ok(await api('GET', epic ? `/trackers/${tracker}/epics/${encodeURIComponent(epic)}/stories` : `/trackers/${tracker}/epics`))));
+
+server.registerTool('testforge_import_stories', {
+  title: 'Import stories from Jira or GitHub Issues',
+  description: 'Registers an epic\'s stories (all, or the given keys) as work items with their acceptance criteria, ready for AI test generation, story branches and PRs. Needs the runner role.',
+  inputSchema: { tracker: z.enum(['jira', 'github-issues']), epic: z.string(), stories: z.array(z.string()).optional(), sprint: z.string().optional(), createBranches: z.boolean().optional() },
+}, safe(async ({ tracker, ...body }) => ok(await api('POST', `/trackers/${tracker}/import`, body))));
+
+// ── Google Chat / Teams reports ───────────────────────────────────────
+server.registerTool('testforge_qa_report', {
+  title: 'Daily / weekly / monthly QA report',
+  description: 'Run counts, test pass rate, most frequent failures, bugs filed and test PRs for the period. With send=true (admin) it is posted to the enabled Google Chat / Teams channels.',
+  inputSchema: { period: z.enum(['daily', 'weekly', 'monthly']), send: z.boolean().optional() },
+}, safe(async ({ period, send }) => ok(send ? await api('POST', '/chat/digest', { period }) : await api('GET', `/chat/digest/${period}`))));
+
+// ── Device Lab: mobile web, native apps (Appium) ─────────────────────
+server.registerTool('testforge_list_devices', {
+  title: 'Device Lab: emulated devices and native-app targets',
+  description: 'kind=web: every emulated phone / tablet / foldable (Playwright profiles + admin-added), filterable. kind=app: Android emulators/devices, iOS simulators and BrowserStack real devices, plus uploaded app builds.',
+  inputSchema: { kind: z.enum(['web', 'app']), platform: z.enum(['ios', 'android']).optional(), search: z.string().optional() },
+}, safe(async ({ kind, platform, search }) => {
+  const q = (search ?? '').toLowerCase();
+  if (kind === 'web') {
+    const list = (await api('GET', '/devices')) as { id: string; name: string; platform: string; formFactor: string; orientation: string; engine: string }[];
+    return ok(list.filter((d) => (!platform || d.platform === platform) && (!q || d.name.toLowerCase().includes(q))).map(({ id, name, platform: p, formFactor, orientation, engine }) => ({ id, name, platform: p, formFactor, orientation, engine })));
+  }
+  const lab = await api('GET', '/devices/lab') as { targets: { id: string; name: string; platform: string }[]; builds: unknown[]; discovery: unknown };
+  return ok({ discovery: lab.discovery, builds: lab.builds, targets: lab.targets.filter((t) => (!platform || t.platform === platform) && (!q || t.name.toLowerCase().includes(q))) });
+}));
+
+server.registerTool('testforge_run_on_devices', {
+  title: 'Run web tests on emulated mobile devices and browsers',
+  description: 'Runs the chosen suites on emulated devices (ids from testforge_list_devices kind=web) and optionally browsers (chromium, firefox, webkit, chrome, edge, mobile-chrome, mobile-safari). Needs the runner role.',
+  inputSchema: { devices: z.array(z.string()).min(1), types: z.array(z.string()).optional(), browsers: z.array(z.string()).optional(), envId: z.string().optional(), wait: z.boolean().optional(), timeoutSec: z.number().optional() },
+}, safe(async ({ wait, timeoutSec, ...body }) => {
+  const r = await api('POST', '/runs/start', { ...body, types: body.types ?? ['smoke'], label: `Devices: ${body.devices.join(', ')}`.slice(0, 120), trigger: 'MCP' });
+  if (wait === false) return ok(r);
+  return ok(digest(await waitForRun(r.id, timeoutSec ?? 1800)));
+}));
+
+server.registerTool('testforge_run_app', {
+  title: 'Run native Android / iOS app tests (Appium)',
+  description: 'Runs tests/mobile-app on the given targets (ids from testforge_list_devices kind=app) for an app build. grep e.g. "@smoke". Needs the runner role.',
+  inputSchema: { buildId: z.string(), targets: z.array(z.string()).min(1), grep: z.string().optional(), envId: z.string().optional(), wait: z.boolean().optional(), timeoutSec: z.number().optional() },
+}, safe(async ({ buildId, targets, grep, envId, wait, timeoutSec }) => {
+  const r = await api('POST', '/runs/start', { envId, app: { buildId, targets }, files: ['tests/mobile-app'], grep, workers: Math.min(targets.length, 4), retries: 1, label: `App run · ${targets.length} device(s)`, trigger: 'MCP' });
+  if (wait === false) return ok(r);
+  return ok(digest(await waitForRun(r.id, timeoutSec ?? 3600)));
+}));
+
+// ── Server-side AI providers ─────────────────────────────────────────
+server.registerTool('testforge_generate_with_provider', {
+  title: 'Generate a spec with a configured AI provider',
+  description: 'Asks one of the AI providers configured in TestForge (claude, copilot, gemini, grok; default if omitted) to write a spec for a story. TestForge validates it (guardrails, tsc, playwright --list), gives the provider up to two repair turns, and saves it only if it passes. Use testforge_save_spec instead when you are writing the spec yourself. Needs the runner role.',
+  inputSchema: {
+    provider: z.enum(['claude', 'copilot', 'gemini', 'grok']).optional(),
+    story: z.string().describe('Story key, e.g. CHK-101'),
+    sprint: z.string().optional(),
+    epic: z.string().optional(),
+    type: z.string().optional().describe('Primary type tag, default regression'),
+    name: z.string().describe('kebab-case file name, e.g. promo-codes'),
+    criteria: z.string().describe('Acceptance criteria / scenario'),
+    overwrite: z.boolean().optional(),
+  },
+}, safe(async (a) => {
+  const r = await api('POST', '/ai/generate', a);
+  return ok(r, r.ok ? `Saved ${r.file} with ${r.providerName}.` : `${r.providerName} could not produce a valid spec; nothing was saved.`);
+}));
+
 // ── QA agents (preselected checks, on demand or scheduled) ───────────
 server.registerTool('testforge_list_agents', {
   title: 'List QA agents',
@@ -157,7 +269,7 @@ server.registerTool('testforge_save_agent', {
     name: z.string().optional(),
     description: z.string().optional(),
     envId: z.string().optional().describe('Environment id; defaults to "local" for new agents'),
-    suites: z.array(z.string()).optional().describe('smoke, sanity, e2e, regression, api, visual, a11y, perf, crossbrowser, security'),
+    suites: z.array(z.string()).optional().describe('smoke, sanity, e2e, regression, api, visual, a11y, perf, crossbrowser, security, integration, health'),
     browsers: z.array(z.string()).optional(),
     checks: z.array(z.enum(['preflight', 'freshAuth', 'triage', 'gates', 'notify'])).optional(),
     gates: z.object({ minPassRate: z.number().optional(), maxFailures: z.number().optional(), maxFlaky: z.number().optional(), maxDurationMin: z.number().optional() }).optional(),
@@ -274,7 +386,7 @@ server.registerTool('testforge_refresh_auth', {
 
 // ── Runs ─────────────────────────────────────────────────────────────
 const TYPES = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'cross-browser', 'security'] as const;
-const BROWSERS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari'] as const;
+const BROWSERS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari', 'chrome', 'edge'] as const;
 
 server.registerTool('testforge_run_tests', {
   title: 'Run tests',

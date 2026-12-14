@@ -22,6 +22,9 @@ import {
 import { api } from './routes';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
+import { syncDigests } from './services/chat';
+import { deviceLab, startDeviceWatch } from './services/devices';
+import { runs } from './services/runs';
 
 const app = express();
 app.disable('x-powered-by');
@@ -132,11 +135,16 @@ try {
 } catch { /* trace viewer optional: UI falls back to trace.playwright.dev */ }
 
 const server = http.createServer(app);
+// AI generation (model call + up to 3 validate/repair rounds) can outlast Node's 5-minute default.
+server.requestTimeout = 20 * 60_000;
 hub.attach(server, (req) => {
   const v = checkRequest({ method: 'GET', path: '/ws', headers: req.headers }, policy, true);
   return v.ok ? { ok: true } : { ok: false, status: v.status };
 });
 reschedule();
+syncDigests();
+runs.setDeviceResolver((req, id, label) => deviceLab.resolveForRun(req, id, label));
+startDeviceWatch();
 
 server.listen(config.port, config.host, () => {
   const shown = ['127.0.0.1', '::1'].includes(config.host) ? 'localhost' : config.host;

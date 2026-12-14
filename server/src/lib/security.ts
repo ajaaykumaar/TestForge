@@ -163,10 +163,17 @@ export const can = (p: Principal | null, perm: Permission) => !!p && ROLE_PERMIS
 const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/secrets(\/|$)/, 'admin'],
   [/^\/api\/audit(\/|$)/, 'admin'],
+  [/^\/api\/notifications(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
   ['POST', /^\/api\/runs\/start$/, 'run'],
   ['POST', /^\/api\/runs\/[\w-]+\/abort$/, 'run'],
+  ['POST', /^\/api\/runs\/[\w-]+\/retest$/, 'run'],
+  ['POST', /^\/api\/explore$/, 'run'],
+  ['POST', /^\/api\/devices\/lab\/refresh$/, 'run'],
+  ['POST', /^\/api\/apps(\/upload)?$/, 'run'],
+  ['POST', /^\/api\/runs\/[\w-]+\/findings\/[\w-]+\/file$/, 'run'],
+  ['POST', /^\/api\/trackers\/(jira|github-issues)\/import$/, 'run'],
   ['POST', /^\/api\/runs\/[\w-]+\/tests\/[^/]+\/flag$/, 'run'],
   ['POST', /^\/api\/workitems\/[^/]+\/run$/, 'run'],
   ['POST', /^\/api\/workitems\/branch$/, 'run'],
@@ -177,6 +184,8 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['POST', /^\/api\/generated\/validate$/, 'run'],
   ['POST', /^\/api\/catalog\/refresh$/, 'run'],
   // QA agents: runners create, edit, schedule, run and delete them.
+  // AI providers: generating a spec is a runner action; configuring/testing providers stays admin.
+  ['POST', /^\/api\/ai\/generate$/, 'run'],
   ['POST', /^\/api\/agents$/, 'run'],
   ['PATCH', /^\/api\/agents\/agt_[a-f0-9]+$/, 'run'],
   ['DELETE', /^\/api\/agents\/agt_[a-f0-9]+$/, 'run'],

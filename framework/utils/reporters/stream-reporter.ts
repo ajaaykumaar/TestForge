@@ -15,7 +15,7 @@ import { TF_MARKER } from '../tf-channel';
 
 const ANSI = /\u001b\[[0-9;]*m/g;
 const STEP_CATEGORIES = new Set(['test.step', 'pw:api', 'expect']);
-const INLINE_JSON_ATTACHMENTS = new Set(['a11y-violations', 'web-vitals', 'security-findings']);
+const INLINE_JSON_ATTACHMENTS = new Set(['a11y-violations', 'web-vitals', 'security-findings', 'explore-findings']);
 
 export default class StreamReporter implements Reporter {
   private rootDir = process.cwd();

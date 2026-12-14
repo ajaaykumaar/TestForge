@@ -27,11 +27,13 @@
     "@playwright/test": "^1.49.1",
     "dotenv": "^16.4.7",
     "nodemailer": "^6.9.16",
+    "webdriverio": "^10.2.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^6.4.17",
+    "appium": "^4.1.0",
     "cross-env": "^7.0.3",
     "typescript": "^5.7.2"
   }

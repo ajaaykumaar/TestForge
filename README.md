@@ -2,7 +2,15 @@
 
 TestForge is a Playwright + TypeScript test framework with a browser control plane. The UI is the Google Stitch "TestForge QA Control Plane" design. In the UI you pick a target URL, test types and browsers, then click **Run**. You watch every step live, open the trace, approve visual baselines and manage environments, logins and secrets. Day-to-day runs need no CLI.
 
-You can write test cases by hand or with any AI tool: ChatGPT/Claude in a browser, or Copilot/Cursor/Claude Code through the bundled **MCP server**. Every spec is validated, run, and delivered to GitHub through a **pull request only**. The base branch never receives a direct push.
+You can write test cases by hand or with any AI tool: ChatGPT/Claude in a browser, Copilot/Cursor/Claude Code through the bundled **MCP server**, or straight from the UI with a configured provider (Claude, GitHub Copilot, Gemini, Grok). Every spec is validated, run, and delivered to GitHub through a **pull request only**. The base branch never receives a direct push.
+
+Beyond running specs, TestForge also covers:
+- **Exploratory testing** with bugs filed to Jira or GitHub Issues;
+- **story import** from Jira or GitHub Issues;
+- **Google Chat / Microsoft Teams** notices and daily, weekly and monthly digests;
+- a **Device Lab** for mobile web on 200+ device profiles, and native Android/iOS apps through **Appium** or BrowserStack;
+- **cross-browser** runs on Chromium, Firefox, WebKit, Google Chrome and Microsoft Edge;
+- an enterprise demo app, **Acme Workplace**, to practise on.
 
 ```
  Browser (Stitch UI) ──REST/WS──▶  server/  (Express + WebSocket orchestrator)
@@ -119,11 +127,13 @@ Whole runs are deleted after `TF_RUN_RETENTION_DAYS` (90) or beyond `TF_RUN_RETE
 | Screen | URL | What it is wired to |
 |---|---|---|
 | Dashboard | `/dashboard/Dashboard.html` | `/api/stats`: KPIs, 14-day trend, workers, recent runs. Updates live. |
-| Test Matrix | `/test-matrix-runner/TestMatrixRunner.html` | `/api/catalog`, `/api/environments`, `POST /api/runs/start` |
+| Test Matrix | `/test-matrix-runner/TestMatrixRunner.html` | `/api/catalog`, `/api/environments`, `POST /api/runs/start`; QA Agents, **Exploratory testing** and **Device Lab** sections |
 | Test Cases & Suites | `/test-cases-suites/TestCasesSuites.html` | Catalog tree, steps, Run Spec, **Import AI spec**, **Copy AI prompt**, **Story branch**, **Raise PR** |
 | Live Execution | `/live-execution-trace/LiveExecutionTrace.html?run=<id>` | WebSocket `/ws`: steps, screencast, console/network logs, failure screenshots, trace viewer, Abort |
-| Reports & Coverage | `/reports-coverage/ReportsCoverage.html?run=<id>` | `/api/runs/:id/report`: failures, flaky (quarantine), coverage, visual diff and **Approve Baseline**, Web Vitals, axe violations |
-| Environments & CI | `/environments-ci-config/EnvironmentsCIConfig.html` | Environments CRUD, **Refresh Auth** (storageState), probe, secrets vault, integrations (GitHub, schedule, webhooks) |
+| Reports & Coverage | `/reports-coverage/ReportsCoverage.html?run=<id>` | `/api/runs/:id/report`: failures, flaky (quarantine), coverage, visual diff and **Approve Baseline**, Web Vitals, axe violations, **Retest failures**, **Bugs found** |
+| Environments & CI | `/environments-ci-config/EnvironmentsCIConfig.html` | Environments CRUD, **Refresh Auth** (storageState), probe, secrets vault, integrations (GitHub, AI providers, Jira, GitHub Issues, Slack, Google Chat, Teams, schedule, webhooks) |
+
+Admins also see a notification bell in the header (new devices and targets).
 
 The Stitch HTML in `frontend/stitch/` is served exactly as designed. The server only removes the static demo `<script>` blocks and injects one bridge module from `frontend/app/`.
 
@@ -139,16 +149,17 @@ The design adds the following, all built from existing design tokens and compone
 .
 ├── frontend/
 │   ├── stitch/<screen>/<Screen>.html   # untouched Stitch screens
-│   └── app/                            # bridge modules: core, runner, live, dashboard, reports, environments, cases
+│   └── app/                            # bridge modules: core, runner, live, dashboard, reports, environments, cases, explore, trackers, devices
 ├── server/src/
 │   ├── index.ts                        # static screens + /api + /ws + /artifacts + /baselines + /trace-viewer
 │   ├── routes.ts                       # REST API (below)
 │   ├── config.ts
-│   ├── lib/        json-store · crypto (AES-256-GCM) · hub (WebSocket) · proc (spawn/kill tree)
-│   ├── services/   runs · catalog · generated · github · workitems · settings · analysis · scheduler
+│   ├── lib/        json-store · crypto (AES-256-GCM) · hub (WebSocket) · proc (spawn/kill tree) · ai-providers · trackers · chat · devices
+│   ├── services/   runs · catalog · generated · github · workitems · settings · analysis · scheduler · agents · ai · findings
+│   │               trackers · bugs · chat · notifications · devices · appium
 │   └── cli/validate-generated.ts       # CI guardrail gate (same rules as the UI)
 ├── framework/
-│   ├── playwright.config.ts            # setup, api, chromium, firefox, webkit, mobile-chrome, mobile-safari
+│   ├── playwright.config.ts            # setup, api, chromium, firefox, webkit, chrome, edge, mobile-chrome, mobile-safari, device-*, app-*
 │   ├── config/env.ts                   # the only place that reads process.env
 │   ├── pages/        BasePage, LoginPage, HomePage, CatalogPage, ProductPage, CartPage, CheckoutPage, OrdersPage, PageManager
 │   ├── components/   BaseComponent, HeaderNav, ProductCard, DataTable
@@ -159,10 +170,11 @@ The design adds the following, all built from existing design tokens and compone
 │   ├── tests/
 │   │   ├── setup/auth.setup.ts         # storageState per role and environment
 │   │   ├── smoke/ sanity/ e2e/ regression/ api/ visual/ a11y/ perf/ cross-browser/ security/
+│   │   ├── integration/ health/ explore/ mobile-app/
 │   │   └── generated/<STORY-KEY>/*.spec.ts   # AI-generated specs (validated on save)
 │   └── baselines/<project>/…           # committed visual baselines (per OS)
 ├── mcp/src/index.ts                    # MCP server for code editors
-├── demo-app/                           # sample target: REST + GraphQL, 2 roles, CSP, cookies
+├── demo-app/                           # sample targets: Acme Shop (REST + GraphQL) and Acme Workplace (src/workplace/)
 ├── docs/AI_TEST_AUTHORING.md           # the contract every AI-written spec follows
 ├── scripts/setup-branch-protection.mjs
 ├── .github/  workflows/ · actions/setup · CODEOWNERS · pull_request_template.md
@@ -181,8 +193,12 @@ The design adds the following, all built from existing design tokens and compone
 | `@visual` | `visual/home.visual` | Screenshots with masks. **Approve Baseline** in the UI calls `/api/baselines/update`. |
 | `@a11y` | `a11y/wcag.a11y` | axe WCAG 2.1 AA, with structured violations shown in Reports. |
 | `@perf` | `perf/web-vitals.perf` | LCP, CLS, INP, TTFB and navigation timing against budgets (`TF_PERF_*`). Enforced on Chromium. |
-| `@crossbrowser` | `cross-browser/responsive` | Desktop and mobile viewports on all 3 engines. |
+| `@crossbrowser` | `cross-browser/responsive`, `cross-browser/engine-compat` | Desktop and mobile viewports; per-engine checks (no console errors, images and fonts load, state survives reload, keyboard, native validation, 200% text). Runs on all 5 desktop browsers and both mobile projects. |
 | `@security` | `security/browser-security` | Cookie flags, CSP/headers, reflected and stored XSS payloads. |
+| `@integration` | `integration/ui-api-consistency`, `api/workplace.api` | The UI and the API agree; workplace workflows, state machine, locking, idempotency, rate limits. |
+| `@health` | `health/daily-health` | Read-only page checks for production (used by the *Prod Daily Health* agent). |
+| `@explore` | `explore/explore` | Seeded exploratory crawl (see *Exploratory testing*). Runs only when started from the Explore panel. |
+| `@mobile-app` | `mobile-app/app-health` | Native app launch, foreground/background, rotation and relaunch through Appium. Runs only in `app-*` projects. |
 | `@destructive` | any | Automatically excluded when the environment is marked read-only. |
 
 Locators live in page objects and components only, specs call actions, and there is no `waitForTimeout` anywhere.
@@ -196,7 +212,7 @@ Each agent preselects:
 | What | Options |
 |---|---|
 | Suites | smoke, sanity, E2E, regression, API, visual, WCAG, Core Web Vitals, cross-browser, security |
-| Browsers | Chromium, Firefox, WebKit, Mobile Chrome, Mobile Safari (none needed for API-only agents) |
+| Browsers | Chromium, Firefox, WebKit, Google Chrome, Microsoft Edge, Mobile Chrome, Mobile Safari (none needed for API-only agents) |
 | Test-case scope (optional) | Spec folders or files under `tests/`, with an optional `:line`, and/or a tag filter such as `@story-CHK-101`. Use it to schedule specific test cases. |
 | Pipeline checks | see the table below |
 | Quality gates | minimum pass rate, maximum failures, maximum flaky tests, maximum minutes |
@@ -214,7 +230,7 @@ On every execution the agent runs the checks you picked, in this order:
 | **Notify** | Posts the verdict and every step to Slack (secret `SLACK_WEBHOOK_URL`). It is skipped if the secret is missing and never changes the verdict. |
 
 **Creating an agent.** There are three ways:
-- start from a template: Release Readiness, PR Fast Gate, Nightly Regression, Accessibility & Visual Guard, Security Sweep or Smoke Monitor;
+- start from a template: Release Readiness, Cross-Browser Matrix, PR Fast Gate, Nightly Regression, Accessibility & Visual Guard, Security Sweep, Prod Daily Health or Smoke Monitor;
 - choose **New agent**;
 - set up the matrix as usual and choose **Save as QA Agent**.
 
@@ -252,6 +268,161 @@ If any check fails, **nothing is saved** and you see each issue with its line nu
 
 **From your editor through MCP:** see the next section. The AI can save a spec, read the rejection, fix it and save again by itself.
 
+**From the UI with a built-in provider:** an admin enables one or more providers under Environments & CI → Integrations and stores the key as a secret. The **Generate** dialog on Test Cases then writes the spec and runs it through the same checks before saving.
+
+| Provider | Secret | Default model |
+|---|---|---|
+| Claude (Anthropic) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| GitHub Copilot (GitHub Models) | `GITHUB_MODELS_TOKEN` (falls back to `GITHUB_TOKEN`) | `openai/gpt-4.1` |
+| Google Gemini | `GEMINI_API_KEY` | `gemini-2.5-pro` |
+| xAI Grok | `XAI_API_KEY` | `grok-4` |
+
+Endpoints must use HTTPS and be on an allow-list of the providers' own hosts. Add more hosts, for example a corporate gateway, with `TF_AI_EXTRA_HOSTS`. Keys are kept only in the encrypted secrets vault.
+
+The AI providers only write tests. QA agents, triage and exploratory testing never call a model.
+
+**Retest:** in Reports, **Retest failures** reruns a run's failed tests, or the ones you pick (up to 200). It reruns them on the same environment and projects with no retries, and the new run is labelled `Retest · <original>`. Use `POST /api/runs/:id/retest` or the MCP tool `testforge_retest_failures` for the same thing.
+
+## Exploratory testing
+
+The **Exploratory testing** card on Test Matrix crawls the target app. You choose:
+- the roles to explore as;
+- the start paths;
+- the page and action budget;
+- a seed, so a session can be replayed exactly;
+- optional input fuzzing and accessibility scans.
+
+Destructive actions (delete, pay, sign out…) are skipped unless you allow them.
+
+The crawler records:
+- uncaught JavaScript errors and console errors;
+- 5xx responses and failed requests;
+- broken links (404/410 and other 4xx);
+- error text shown on the page;
+- broken images;
+- WCAG violations;
+- slow pages;
+- executed XSS payloads (when fuzzing).
+
+Findings are de-duplicated and get a severity.
+
+In Reports, **Bugs found: N** lists the findings. **File bug** sends one to Jira or GitHub Issues with the steps, the evidence and a link back to the run. A finding is filed once per tracker; filing it again returns the existing issue.
+
+## Jira and GitHub Issues: import epics and stories, file bugs
+
+An admin sets up the trackers under Environments & CI → Integrations:
+
+| Tracker | Settings | Secret |
+|---|---|---|
+| Jira (Cloud or Data Center) | site URL (`https://<site>.atlassian.net`; other hosts must be listed in `TF_TRACKER_EXTRA_HOSTS`), email (Cloud), project key, issue types, acceptance-criteria field, bug type | `JIRA_API_TOKEN` (Cloud API token, or a Data Center PAT) |
+| GitHub Issues | `owner/repo`, epic label, story label, bug labels | `GITHUB_ISSUES_TOKEN` (falls back to `GITHUB_TOKEN`) with *Issues: read/write* |
+
+To import, click **Import stories** on Test Cases, pick an epic, then tick the stories you want. TestForge fetches the stories from the tracker itself rather than trusting the browser, and adds them to Sprints → Epics → Stories with their description, acceptance criteria and sprint. It can also create each story's branch. The **Copy AI prompt** and **Generate** dialogs then prefill the story's details.
+
+Only HTTPS is accepted, URLs with embedded credentials are refused and redirects are not followed.
+
+## Google Chat and Microsoft Teams
+
+Set up the **Google Chat** and **Microsoft Teams** rows under Environments & CI → Integrations:
+
+| Channel | Secret | Accepted webhook |
+|---|---|---|
+| Google Chat | `GOOGLE_CHAT_WEBHOOK_URL` | `https://chat.googleapis.com/v1/spaces/…/messages?…` |
+| Microsoft Teams | `TEAMS_WEBHOOK_URL` | a Teams *Workflows* webhook (`*.logic.azure.com`, `*.environment.api.powerplatform.com`) or a legacy `*.webhook.office.com` connector |
+
+Each channel chooses which events it posts:
+
+| Event | When |
+|---|---|
+| `pr` | A story PR is raised or updated. |
+| `bug` | A finding is filed as a bug. |
+| `run` | A run finishes (all runs, or failed runs only). |
+| `digest` | Daily, weekly and/or monthly test-status digest at a chosen hour and time zone: runs, pass rate, failures, flaky tests, PRs and bugs for the period. |
+| `device` | A new device profile or test target was found (see Device Lab). |
+
+Messages are Google Chat cards or Teams Adaptive Cards with a link to the run. **Send test message** checks a channel, and `POST /api/chat/digest` sends a digest on demand. A chat outage never blocks a run or a PR.
+
+## Device Lab: mobile web, native apps, Appium
+
+The **Device Lab** on Test Matrix covers both mobile web and native apps.
+
+### Mobile web on device profiles
+
+Pick from 200 phones, tablets and foldables, iOS and Android, taken from Playwright's device descriptors. You can filter by platform, form factor, orientation or name, and quick picks are provided. Each selected device becomes a `device-<id>` project, using the device's viewport, scale factor, user agent and touch support on the matching engine.
+
+### New devices
+
+**Add new device** creates a custom profile, prefilled from a similar device.
+
+At startup and every 6 hours, TestForge checks for:
+- new Playwright device descriptors;
+- new emulators, simulators or connected devices;
+- new BrowserStack devices.
+
+Admins get a notice in the bell for each one, and in Google Chat or Teams if `device` is enabled.
+
+### Native Android and iOS apps
+
+**Find devices** discovers native app targets from these sources:
+
+| Source | What is listed |
+|---|---|
+| Android SDK | AVDs and devices from `adb` |
+| macOS | iOS simulators (`simctl`) |
+| Appium | any running server |
+| BrowserStack App Automate | its real-device cloud (`BROWSERSTACK_USERNAME` / `BROWSERSTACK_ACCESS_KEY`) |
+
+To run app tests:
+1. Upload an `.apk`, `.aab`, `.ipa` or a zipped `.app`, or register an app that is already installed by its package/bundle id.
+2. Pick targets and a suite.
+3. Click **Run app tests**.
+
+Specs in `tests/mobile-app/` use the WebdriverIO fixture `app`. On failure the fixture attaches a device screenshot and the UI hierarchy.
+
+### Appium
+
+Appium 4 ships with the framework workspace. From the **Appium** dialog you can:
+- install the UiAutomator2 driver (XCUITest needs macOS);
+- start and stop a managed server on `127.0.0.1:4723`;
+- set the Android SDK path.
+
+To use your own Appium server or BrowserStack instead, set the Appium URL in the Device Lab settings.
+
+## Demo app: Acme Shop and Acme Workplace
+
+`npm run demo` serves two apps on :4100:
+- **Acme Shop** (`/`): catalog, cart, promo codes, checkout, orders, REST + GraphQL.
+- **Acme Workplace** (`/workplace`, API under `/api/workplace`): an enterprise expenses-and-leave system. Its features are listed below.
+
+**Acme Workplace features:**
+
+| Area | Features |
+|---|---|
+| Users and roles | Employee, manager and finance (accounts below). Role-based navigation. |
+| Expense claims | Multi-step claim wizard; multi-currency amounts with conversion; receipts required above $75; per-category limits. |
+| Approvals | State machine: draft → submitted → approved/rejected → reimbursed. Four-eyes rule; a reason is required to reject; bulk approvals with partial (207) results. |
+| Leave | Business-day calculation, balances, overlap detection. |
+| Data | People directory, dashboard chart, sortable/filterable/paginated tables, CSV export protected against formula injection, async report jobs (202, then poll, then download). |
+| Localisation | en, de, hi, ja. |
+| API behaviours | Optimistic locking (`If-Match`: 428/412), `Idempotency-Key`, rate limiting per session (429 + `Retry-After`). |
+
+| Account | Password | Workplace role |
+|---|---|---|
+| `customer@testforge.dev` | `Customer#2024` | employee |
+| `manager@testforge.dev` (`TF_MANAGER_USER/PASS`) | `Manager#2024` | manager |
+| `admin@testforge.dev` | `Admin#2024` | finance |
+
+**Seeded bugs for exploratory practice:** start the demo with `DEMO_BUGS=1` (off by default) to turn on deliberate defects:
+- a 500 error with a leaked stack trace on a search containing a quote;
+- negative claim amounts accepted;
+- reflected XSS in People search;
+- a broken dashboard image;
+- a console error on Reports;
+- an unlabelled Status filter;
+- a 3.5 s slower Approvals page.
+
+The specs in `tests/e2e/workplace.spec.ts` and `tests/api/workplace.api.spec.ts` expect the defects to be off.
+
 ## MCP server (VS Code, Cursor, Claude Code, Windsurf…)
 
 The control plane must be running (`npm start`). The repo already contains the editor configs:
@@ -263,10 +434,13 @@ The control plane must be running (`npm start`). The repo already contains the e
 | Claude Code | `.mcp.json` | Approve the project server on first launch. |
 | Anything else | `node node_modules/tsx/dist/cli.mjs mcp/src/index.ts` | stdio. Env `TESTFORGE_URL` (default `http://localhost:4000`), optional `TESTFORGE_TOKEN`. |
 
-The server provides 26 tools:
+The server provides 37 tools:
 
-- **Authoring:** `testforge_get_authoring_guide`, `testforge_get_framework_context`, `testforge_list_tests`, `testforge_get_test_source`, `testforge_save_spec`, `testforge_validate_spec`, `testforge_list_generated`
-- **Running:** `testforge_run_tests` (types, browsers, files or grep; waits and returns failures), `testforge_get_run`, `testforge_wait_for_run`, `testforge_get_test_details` (steps, errors, logs, trace link), `testforge_get_run_report`, `testforge_abort_run`, `testforge_update_baselines`, `testforge_quarantine_tests`
+- **Authoring:** `testforge_get_authoring_guide`, `testforge_get_framework_context`, `testforge_list_tests`, `testforge_get_test_source`, `testforge_save_spec`, `testforge_validate_spec`, `testforge_list_generated`, `testforge_generate_with_provider`
+- **Running:** `testforge_run_tests` (types, browsers, files or grep; waits and returns failures), `testforge_get_run`, `testforge_wait_for_run`, `testforge_get_test_details` (steps, errors, logs, trace link), `testforge_get_run_report`, `testforge_retest_failures`, `testforge_abort_run`, `testforge_update_baselines`, `testforge_quarantine_tests`
+- **Exploratory and bugs:** `testforge_explore`, `testforge_get_findings`, `testforge_file_bug`, `testforge_qa_report`
+- **Trackers:** `testforge_list_epics`, `testforge_import_stories`
+- **Devices and apps:** `testforge_list_devices`, `testforge_run_on_devices`, `testforge_run_app`
 - **QA agents:** `testforge_list_agents`, `testforge_save_agent` (create/update, schedule, start from a template), `testforge_run_agent` (waits for the verdict), `testforge_get_agent_execution`
 - **Environments:** `testforge_list_environments`, `testforge_refresh_auth`
 - **Delivery:** `testforge_list_work_items`, `testforge_create_story_branch`, `testforge_run_work_item`, `testforge_raise_pull_request`, `testforge_github_status`
@@ -276,7 +450,7 @@ The editor's AI has the role of the token in `TESTFORGE_TOKEN`:
 | Tools | Role needed |
 |---|---|
 | All `get_` / `list_` / `wait_for_` tools, `testforge_github_status` | viewer |
-| `testforge_save_agent`, `testforge_run_agent`, `testforge_save_spec`, `testforge_validate_spec`, `testforge_run_tests`, `testforge_run_work_item`, `testforge_abort_run`, `testforge_refresh_auth`, `testforge_create_story_branch`, `testforge_raise_pull_request` | runner |
+| `testforge_save_agent`, `testforge_run_agent`, `testforge_save_spec`, `testforge_validate_spec`, `testforge_generate_with_provider`, `testforge_run_tests`, `testforge_retest_failures`, `testforge_explore`, `testforge_file_bug`, `testforge_import_stories`, `testforge_run_on_devices`, `testforge_run_app`, `testforge_run_work_item`, `testforge_abort_run`, `testforge_refresh_auth`, `testforge_create_story_branch`, `testforge_raise_pull_request` | runner |
 | `testforge_update_baselines`, `testforge_quarantine_tests` (add/remove) | admin |
 
 A **runner** token is usually right for authoring in the editor. With a lower role, a tool returns "Permission denied" naming the role it needs, and the AI can tell you.
@@ -387,7 +561,18 @@ See `.env.example`, which documents every variable. The main ones:
 | `TF_TRACE`, `TF_WORKERS`, `TF_RETRIES` | framework | Execution knobs. |
 | `TF_PERF_*`, `TF_VISUAL_*` | framework | Performance budgets and visual tolerance. |
 | `TF_WEBHOOK_URL`, `TF_SMTP_URL`, `TF_EMAIL_TO/FROM` | summary reporter | Failure notifications. |
+| `TF_AI_EXTRA_HOSTS` | server | Extra HTTPS hosts allowed as AI provider endpoints (comma-separated). |
+| `TF_TRACKER_EXTRA_HOSTS` | server | Jira hosts allowed besides `*.atlassian.net` (Jira Data Center). |
+| `TF_MANAGER_USER/PASS` | framework | Workplace manager account (defaults to the demo account). |
+| `DEMO_BUGS` | demo-app | `1` turns on the seeded Workplace defects. |
 | `TESTFORGE_URL`, `TESTFORGE_TOKEN` | mcp | Where the MCP server finds the control plane. |
+
+Integration keys are **not** environment variables. They are secrets in the encrypted vault (Environments & CI → Secrets):
+- **AI providers:** `ANTHROPIC_API_KEY`, `GITHUB_MODELS_TOKEN`, `GEMINI_API_KEY`, `XAI_API_KEY`
+- **GitHub:** `GITHUB_TOKEN`, `GITHUB_ISSUES_TOKEN`
+- **Jira:** `JIRA_API_TOKEN`
+- **Chat:** `SLACK_WEBHOOK_URL`, `SLACK_PR_WEBHOOK_URL`, `GOOGLE_CHAT_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL`
+- **BrowserStack:** `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY`
 
 ## REST API (all under `/api`)
 
@@ -397,8 +582,22 @@ When tokens are configured, send `Authorization: Bearer <token>`. The role colum
 |---|---|---|
 | Auth | `GET /auth/status` (your name, role, permissions), `POST /auth/login` `{token}`, `POST /auth/logout` | public |
 | Runs | `GET /runs`, `/runs/latest`, `/runs/:id/status`, `/runs/:id`, `/runs/:id/report` | viewer |
-| | `POST /runs/start` `{envId\|targetUrl, types[], browsers[], files[], grep, workers, retries, trace, shard}` | runner |
-| | `POST /runs/:id/abort`, `POST /runs/:id/tests/:testId/flag` | runner |
+| | `POST /runs/start` `{envId\|targetUrl, types[], browsers[], devices[], app:{buildId,targets[]}, files[], grep, workers, retries, trace, shard}` | runner |
+| | `POST /runs/:id/abort`, `POST /runs/:id/tests/:testId/flag`, `POST /runs/:id/retest` `{testIds[]?}` | runner |
+| Exploratory | `GET /runs/:id/findings` (with filed bugs) | viewer |
+| | `POST /explore`, `POST /runs/:id/findings/:fid/file` `{tracker}` | runner |
+| Trackers | `GET /trackers`, `/trackers/:id/epics`, `/trackers/:id/epics/:key/stories` | viewer |
+| | `POST /trackers/:id/import` `{epic, stories[]?, sprint?, createBranches}` | runner |
+| | `PATCH /trackers/:id` | admin |
+| Chat | `GET /chat`, `GET /chat/digest/:period` (daily\|weekly\|monthly) | viewer |
+| | `PATCH /chat/:id`, `POST /chat/:id/test`, `POST /chat/digest` `{period, channel?}` | admin |
+| AI providers | `GET /ai/providers`, `GET /ai/prompt` | viewer |
+| | `POST /ai/generate` | runner |
+| | `PATCH /ai/providers/:id`, `POST /ai/providers/:id/test` | admin |
+| Device Lab | `GET /devices`, `GET /devices/lab`, `GET /appium` | viewer |
+| | `POST /devices/lab/refresh`, `POST /apps/upload?name=`, `POST /apps` | runner |
+| | `POST /devices`, `DELETE /devices/:id`, `PATCH /devices/lab/settings`, `DELETE /apps/:id`, `POST /appium/drivers/:name`, `POST /appium/start`, `POST /appium/stop` | admin |
+| Notifications | `GET /notifications`, `POST /notifications/read` | admin |
 | QA agents | `GET /agents`, `/agents/catalogue` (suites, checks, templates), `/agents/:id`, `/agents/executions?agent=<id>`, `/agents/executions/:execId` | viewer |
 | | `POST /agents`, `PATCH\|DELETE /agents/:id`, `POST /agents/:id/run`, `POST /agents/:id/abort` | runner |
 | Visual | `POST /baselines/update` `{runId, testIds[]}` | admin |

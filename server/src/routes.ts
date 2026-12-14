@@ -1,7 +1,16 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config, DOCS_DIR, FRAMEWORK_DIR } from './config';
+import { config, FRAMEWORK_DIR } from './config';
+import { configureProvider, generateSpec, listProviders, testProvider } from './services/ai';
+import { authoringGuide, authoringPrompt, frameworkContext } from './services/context';
+import { findingsOf } from './services/findings';
+import { deviceLab } from './services/devices';
+import { appium } from './services/appium';
+import { notifications } from './services/notifications';
+import { configureTracker, fileBug, filedBugs, importStories, listEpics, listStories, listTrackers, TrackerError } from './services/trackers';
+import { configureChannel, digestStats, listChannels, sendDigest, testChannel } from './services/chat';
+import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
 import { readAudit } from './lib/audit';
 import { runNode, playwrightCli } from './lib/proc';
 import type { Principal } from './lib/security';
@@ -24,7 +33,7 @@ const h = (fn: Handler) => async (req: Request, res: Response, next: NextFunctio
     if (out !== undefined && !res.headersSent) res.json(out);
   } catch (e) {
     const err = e as Error & { status?: number };
-    const status = err instanceof GitHubError ? err.status : /not found/i.test(err.message) ? 404 : 400;
+    const status = err instanceof GitHubError || err instanceof TrackerError ? err.status : /not found/i.test(err.message) ? 404 : 400;
     if (!res.headersSent) res.status(status).json({ error: err.message });
     else next(err);
   }
@@ -61,7 +70,7 @@ api.get('/meta', h(async () => {
 // ── Runs ──────────────────────────────────────────────────────────────
 api.post('/runs/start', h((req, res) => {
   // updateSnapshots is admin-only (/baselines/update); agentId is set by the agent service only.
-  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, trigger: (req.body as RunRequest).trigger ?? 'Manual', actor: actor(res) });
+  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, explore: undefined, trigger: (req.body as RunRequest).trigger ?? 'Manual', actor: actor(res) });
   res.status(202);
   return { id: run.id, status: run.status, command: run.command, statusUrl: `/api/runs/${run.id}/status`, ws: { path: '/ws', subscribe: { type: 'subscribe', runId: run.id } } };
 }));
@@ -88,6 +97,109 @@ api.get('/runs/:id/report', h((req) => {
   const r = runs.get(String(req.params.id));
   if (!r) throw new Error('Run not found');
   return runReport(r);
+}));
+// ── Exploratory testing ──────────────────────────────────────────────
+api.post('/explore', h((req, res) => {
+  const b = req.body ?? {};
+  const envRec = b.envId ? environments.get(String(b.envId)) : undefined;
+  if (b.envId && !envRec) throw new Error(`Unknown environment "${b.envId}"`);
+  const roles = (Array.isArray(b.roles) ? b.roles : ['anonymous']).filter((r: string) => ['anonymous', 'customer', 'admin'].includes(r));
+  const start = (Array.isArray(b.start) ? b.start : String(b.start ?? '/').split(/[\s,]+/)).map((s: string) => s.trim()).filter((s: string) => /^\/[\w\-./?=&%]*$/.test(s)).slice(0, 10);
+  const readOnly = envRec?.readOnly ?? false;
+  const explore = {
+    roles: roles.length ? roles : ['anonymous'], start: start.length ? start : ['/'],
+    maxPages: b.maxPages, maxActionsPerPage: b.maxActionsPerPage, fuzz: b.fuzz !== false, a11y: b.a11y !== false,
+    allowDestructive: !readOnly && b.allowDestructive === true, seed: Number.isFinite(Number(b.seed)) ? Number(b.seed) : Math.floor(Math.random() * 1e6),
+    slowPageMs: b.slowPageMs,
+  };
+  const run = runs.start({
+    envId: envRec?.id, targetUrl: envRec ? undefined : b.targetUrl, files: ['tests/explore/explore.spec.ts'], projects: [b.browser && ['chromium', 'firefox', 'webkit'].includes(b.browser) ? b.browser : 'chromium'],
+    workers: Math.min(3, explore.roles.length), retries: 0, trace: 'retain-on-failure', explore,
+    label: `Exploratory · ${explore.roles.join(', ')} · seed ${explore.seed}`, trigger: 'Exploratory testing', actor: actor(res),
+  });
+  res.status(202);
+  return { id: run.id, status: run.status, seed: explore.seed, readOnly };
+}));
+/** Bugs found by an exploratory run, merged across roles, with screenshot URLs. */
+api.get('/runs/:id/findings', h((req) => ({ ...findingsOf(String(req.params.id)), filed: filedBugs(String(req.params.id)), trackers: listTrackers().filter((t) => t.ready).map((t) => ({ id: t.id, name: t.name })) })));
+api.post('/runs/:id/findings/:fid/file', h((req, res) => fileBug(String(req.body?.tracker ?? ''), String(req.params.id), String(req.params.fid), actor(res))));
+
+// ── Device Lab (mobile web devices, native-app targets, app builds) ──
+api.get('/devices', h(() => deviceLab.catalogue()));
+api.post('/devices', h((req, res) => deviceLab.addCustom(req.body ?? {}, actor(res))));
+api.delete('/devices/:id', h((req) => { deviceLab.removeCustom(String(req.params.id)); return { ok: true }; }));
+api.get('/devices/lab', h(() => ({ ...deviceLab.status(), targets: deviceLab.targets(), builds: deviceLab.builds() })));
+api.post('/devices/lab/refresh', h(() => deviceLab.discover()));
+api.patch('/devices/lab/settings', h((req) => {
+  const b = req.body ?? {};
+  const settings: Record<string, string> = {};
+  if (b.appiumUrl !== undefined) {
+    const u = new URL(String(b.appiumUrl));
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error('Appium URL must be http(s) without credentials');
+    settings.appiumUrl = u.origin + u.pathname.replace(/\/+$/, '');
+  }
+  if (b.androidSdk !== undefined) {
+    const dir = String(b.androidSdk).trim();
+    if (dir && (!path.isAbsolute(dir) || !fs.existsSync(path.join(dir, 'platform-tools')))) throw new Error('Android SDK path must be an absolute folder that contains platform-tools');
+    settings.androidSdk = dir;
+  }
+  if (b.browserstack !== undefined) settings.browserstack = b.browserstack ? 'true' : 'false';
+  integrations.update('device-lab', { settings });
+  return deviceLab.status();
+}));
+api.post('/apps/upload', express.raw({ type: () => true, limit: '1gb' }), h((req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Error('Send the app file as the request body');
+  return deviceLab.saveBinary(String(req.query.name ?? ''), req.body, actor(res));
+}));
+api.post('/apps', h((req, res) => deviceLab.saveInstalled(req.body ?? {}, actor(res))));
+api.delete('/apps/:id', h((req) => { deviceLab.removeBuild(String(req.params.id)); return { ok: true }; }));
+
+// Managed Appium server (admin): status, driver install, start / stop.
+api.get('/appium', h(() => appium.status()));
+api.post('/appium/drivers/:name', h((req) => appium.installDriver(String(req.params.name))));
+api.post('/appium/start', h(async (req) => {
+  const st = await appium.start(Number(req.body?.port ?? 4723));
+  integrations.update('device-lab', { settings: { appiumUrl: st.url } });
+  return st;
+}));
+api.post('/appium/stop', h(() => appium.stop()));
+
+// ── Admin notifications ─────────────────────────────────────────────
+api.get('/notifications', h((_req, res) => ({ unread: notifications.unread(actor(res)), items: notifications.list(actor(res)) })));
+api.post('/notifications/read', h((req, res) => notifications.markRead(actor(res), Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined)));
+
+// ── Issue trackers (Jira, GitHub Issues) ────────────────────────────
+api.get('/trackers', h(() => listTrackers()));
+api.patch('/trackers/:id', h((req) => configureTracker(String(req.params.id), req.body ?? {})));
+api.get('/trackers/:id/epics', h((req) => listEpics(String(req.params.id))));
+api.get('/trackers/:id/epics/:key/stories', h((req) => listStories(String(req.params.id), String(req.params.key))));
+api.post('/trackers/:id/import', h((req) => importStories(String(req.params.id), req.body ?? {})));
+
+// ── Google Chat / Microsoft Teams ───────────────────────────────────
+const period = (p: unknown): DigestPeriod => { if (!(DIGEST_PERIODS as unknown[]).includes(p)) throw new Error('period is daily, weekly or monthly'); return p as DigestPeriod; };
+api.get('/chat', h(() => listChannels()));
+api.patch('/chat/:id', h((req) => configureChannel(String(req.params.id), req.body ?? {})));
+api.post('/chat/:id/test', h((req) => testChannel(String(req.params.id))));
+api.get('/chat/digest/:period', h((req) => digestStats(period(req.params.period))));
+api.post('/chat/digest', h((req) => sendDigest(period(req.body?.period), req.body?.channel)));
+
+/** Retest (confirmation testing): re-runs only the failed tests of a run — or the given testIds — once, without retries. */
+api.post('/runs/:id/retest', h((req, res) => {
+  const src = runs.get(String(req.params.id));
+  if (!src) throw new Error('Run not found');
+  const ids: string[] = Array.isArray(req.body?.testIds) ? req.body.testIds : [];
+  const picked = Object.values(src.tests).filter((t) => (ids.length ? ids.includes(t.id)
+    : t.state === 'done' && t.outcome !== 'flaky' && t.outcome !== 'skipped' && t.status !== 'skipped' && t.status !== 'passed'));
+  if (!picked.length) throw new Error(ids.length ? 'None of those tests are in this run' : 'This run has no failed tests to retest');
+  if (picked.length > 200) throw new Error('Retest is limited to 200 tests; narrow the selection');
+  const run = runs.start({
+    envId: src.env.id === 'adhoc' ? undefined : src.env.id, targetUrl: src.env.id === 'adhoc' ? src.env.baseURL : undefined,
+    files: [...new Set(picked.map((t) => `${t.file.startsWith('tests/') ? t.file : 'tests/' + t.file}:${t.line}`))],
+    projects: [...new Set(picked.map((t) => t.project))], workers: Math.min(4, src.workers), retries: 0,
+    label: `Retest · ${src.label}`, trigger: `Retest of ${src.id}`, actor: actor(res),
+  });
+  res.status(202);
+  return { id: run.id, status: run.status, command: run.command, tests: picked.length };
 }));
 api.post('/runs/:id/tests/:testId/flag', h((req) => slimTest(runs.flagTest(String(req.params.id), String(req.params.testId), req.body?.flagged !== false))));
 
@@ -145,8 +257,23 @@ api.post('/generated/validate', h(async (req) => {
   return validate(file, story);
 }));
 api.delete('/generated', h((req) => { deleteGenerated(String(req.query.file ?? '')); return { ok: true }; }));
-api.get('/authoring-guide', h(() => ({ markdown: fs.readFileSync(path.join(DOCS_DIR, 'AI_TEST_AUTHORING.md'), 'utf8') })));
+api.get('/authoring-guide', h(() => ({ markdown: authoringGuide() })));
 api.get('/framework-context', h(() => frameworkContext()));
+
+// ── AI providers (Claude, Copilot/GitHub Models, Gemini, Grok) ───────
+api.get('/ai/providers', h(() => listProviders()));
+api.patch('/ai/providers/:id', h((req) => configureProvider(String(req.params.id), req.body ?? {})));
+api.post('/ai/providers/:id/test', h(async (req) => testProvider(String(req.params.id))));
+/** Prompt for pasting into any AI tool (same text the server sends to providers). */
+api.get('/ai/prompt', h((req) => {
+  const q = req.query as Record<string, string>;
+  if (!q.story || !q.criteria) throw new Error('story and criteria are required');
+  return { prompt: authoringPrompt({ story: q.story, sprint: q.sprint, epic: q.epic, type: q.type || 'regression', criteria: q.criteria }) };
+}));
+api.post('/ai/generate', h(async (req, res) => {
+  const b = req.body ?? {};
+  return generateSpec({ provider: b.provider, story: String(b.story ?? ''), sprint: b.sprint, epic: b.epic, type: String(b.type || 'regression'), criteria: String(b.criteria ?? ''), name: String(b.name ?? ''), overwrite: !!b.overwrite, maxAttempts: b.maxAttempts }, actor(res));
+}));
 
 // ── Sprints / epics / stories + GitHub (PR-only) ─────────────────────
 api.get('/workitems', h(() => workItems.tree()));
@@ -219,31 +346,10 @@ api.get('/stats', h(() => dashboardStats()));
 api.post('/hooks/trigger', h((req, res) => {
   if (!config.triggerToken) { res.status(404); return { error: 'Trigger hook disabled (set TF_TRIGGER_TOKEN)' }; }
   if (req.headers.authorization !== `Bearer ${config.triggerToken}`) { res.status(401); return { error: 'Invalid token' }; }
-  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, trigger: (req.body as RunRequest)?.trigger ?? 'CI webhook', actor: 'ci-webhook' });
+  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, explore: undefined, trigger: (req.body as RunRequest)?.trigger ?? 'CI webhook', actor: 'ci-webhook' });
   res.status(202);
   return { id: run.id, statusUrl: `/api/runs/${run.id}/status` };
 }));
 
 api.post('/catalog/refresh', h(async () => { invalidateCatalog(); return getCatalog(true); }));
 api.get('/health', h(async () => ({ status: 'ok', playwright: (await runNode(playwrightCli(), ['--version'])).stdout.trim() })));
-
-/** Compact API surface of pages/components/fixtures, extracted from source, for AI prompts. */
-function frameworkContext() {
-  const read = (dir: string) => fs.readdirSync(path.join(FRAMEWORK_DIR, dir)).filter((f) => f.endsWith('.ts') && f !== 'index.ts').map((f) => {
-    const src = fs.readFileSync(path.join(FRAMEWORK_DIR, dir, f), 'utf8');
-    const classes = [...src.matchAll(/export (?:abstract )?class (\w+)(?: extends (\w+))?/g)].map((m) => ({ name: m[1], extends: m[2] }));
-    const methods = [...src.matchAll(/^\s{2}(?:async )?(\w+)\(([^)]*)\)(?::\s*[^{]+)?\s*\{/gm)].map((m) => `${m[1]}(${m[2].replace(/\s+/g, ' ')})`).filter((m) => !/^(constructor|if|for|while|switch|get)\(/.test(m));
-    const ui = [...src.matchAll(/^\s{4}(\w+): this\./gm)].map((m) => m[1]);
-    const routePath = src.match(/readonly path(?:: string)? = '([^']+)'/)?.[1];
-    return { file: `${dir}/${f}`, classes, path: routePath, methods, uiLocators: ui };
-  });
-  return {
-    pages: read('pages'),
-    components: read('components'),
-    pageManager: 'pm.home | pm.login | pm.catalog | pm.cart | pm.checkout | pm.orders | pm.adminOrders | pm.product(id)',
-    fixtures: ['page', 'pm', 'diagnostics', 'actor(role)', 'api', 'apiAs(role)', 'gql', 'network'],
-    matchers: ['toMatchSchema(zodSchema)', 'toBeWithinBudget(budget, label)'],
-    tags: { types: ['@smoke', '@sanity', '@e2e', '@regression', '@api', '@visual', '@a11y', '@perf', '@security', '@crossbrowser'], traceability: ['@sprint-<n>', '@epic-<KEY>', '@story-<KEY>'], other: ['@destructive'] },
-    examples: ['tests/regression/cart-promo.spec.ts', 'tests/e2e/checkout-multi-role.spec.ts', 'tests/api/catalog-contract.api.spec.ts'],
-  };
-}

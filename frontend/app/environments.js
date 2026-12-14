@@ -178,7 +178,7 @@ secretsBody.addEventListener('click', async (e) => {
 
 // ── CI, schedules, webhooks, GitHub ────────────────────────────────
 async function renderTriggers() {
-  const [list, gh] = await Promise.all([api('/integrations'), api('/github/status').catch(() => ({}))]);
+  const [list, gh, ai, trk, chat] = await Promise.all([api('/integrations'), api('/github/status').catch(() => ({})), api('/ai/providers').catch(() => []), api('/trackers').catch(() => []), api('/chat').catch(() => [])]);
   triggersList.innerHTML = list.map((i) => {
     let desc = i.description;
     let badge = i.enabled ? { text: 'ENABLED', cls: BADGE.pass } : { text: 'DISABLED', cls: BADGE.idle };
@@ -190,6 +190,20 @@ async function renderTriggers() {
     }
     if (i.id === 'slack-pr') desc = `New PRs${i.settings?.notifyUpdates === 'true' ? ' + updates' : ''}${i.settings?.mention ? ` · mentions ${i.settings.mention}` : ''} · click to configure`;
     if (i.kind === 'schedule' && i.cron) desc = `${i.cron} UTC · ${(i.preset?.browsers ?? []).length} browsers`;
+    if (i.kind === 'ai') {
+      const p = ai.find((x) => x.integrationId === i.id);
+      if (p) {
+        desc = `AI test generation · ${p.model}${p.isDefault ? ' · default' : ''} · ${p.keyConfigured ? `key ${p.secretKey}` : `add secret ${p.secretKey}`}`;
+        badge = !p.enabled ? { text: 'DISABLED', cls: BADGE.idle } : p.keyConfigured ? { text: p.isDefault ? 'DEFAULT' : 'READY', cls: BADGE.pass } : { text: 'NO KEY', cls: BADGE.flaky };
+      }
+    }
+    const tr = trk.find((x) => x.id === i.id) ?? chat.find((x) => x.id === i.id);
+    if (tr) {
+      desc = i.kind === 'chat'
+        ? `${i.settings?.digests ? ` · reports ${i.settings.digests} at ${i.settings.digestHour ?? 9}:00 ${i.settings.timezone ?? 'UTC'}` : ''}${tr.problems.length ? ` · ${tr.problems[0]}` : ''}`
+        : tr.ready ? (i.id === 'jira' ? `Jira ${i.settings.project} · ${i.settings.baseUrl}` : `GitHub Issues ${i.settings.repo || 'repo of the GitHub integration'}`) : tr.problems.join(' · ');
+      badge = !i.enabled ? { text: 'DISABLED', cls: BADGE.idle } : tr.ready ? { text: 'READY', cls: BADGE.pass } : { text: 'SETUP', cls: BADGE.flaky };
+    }
     return `<button type="button" data-requires="admin" data-integration="${esc(i.id)}" class="w-full text-left p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline flex items-center justify-between gap-gutter-sm transition-colors duration-state-change">
       <div class="min-w-0">
         <div class="font-label text-label-lg text-on-surface">${esc(i.name)}</div>
@@ -245,6 +259,93 @@ triggersList.addEventListener('click', async (e) => {
         },
       });
       if (out) toast(out.sendTest ? 'Saved. Test message posted to Slack.' : `Slack PR notifications ${out.enabled ? 'on' : 'off'}.`, 'success');
+    } else if (i.kind === 'ai') {
+      const p = (await api('/ai/providers')).find((x) => x.integrationId === i.id);
+      const out = await modal({
+        title: p.name,
+        subtitle: `Used by <b>Generate with AI</b> on Test Cases (and the MCP tool). Generated specs pass the same guardrails as imported ones. ${esc(p.keyHelp)} Key status: ${p.keyConfigured ? `<b>${esc(p.secretKey)}</b> is set` : '<b>missing</b>. Add it under Secrets'}.`,
+        fields: [
+          { name: 'enabled', label: 'Enabled', type: 'checkbox', value: p.enabled },
+          { name: 'isDefault', label: 'Default provider for test generation', type: 'checkbox', value: p.isDefault },
+          { name: 'model', label: 'Model', value: p.model, required: true, hint: 'Any model id your key can use. Edit when the provider releases new models.' },
+          ...(p.endpoint !== undefined ? [{ name: 'endpoint', label: 'Endpoint', value: p.endpoint ?? '', hint: 'Leave as is unless you use a regional or enterprise endpoint (HTTPS, provider hosts only).' }] : []),
+          { name: 'test', label: 'Send a short test request after saving (uses a few tokens)', type: 'checkbox', value: p.keyConfigured && !p.enabled },
+        ],
+        submitLabel: 'Save',
+        onSubmit: async (v) => {
+          if (v.test && !p.keyConfigured) throw new Error(`Add secret ${p.secretKey} under Secrets first, or untick the test.`);
+          const saved = await api(`/ai/providers/${p.id}`, { method: 'PATCH', body: { enabled: v.enabled, isDefault: v.isDefault, model: v.model, ...(v.endpoint !== undefined ? { endpoint: v.endpoint } : {}) } });
+          if (v.test) {
+            if (!v.enabled) throw new Error('Saved. Enable the provider to test it.');
+            const r = await api(`/ai/providers/${p.id}/test`, { method: 'POST' });
+            return { ...saved, tested: r };
+          }
+          return saved;
+        },
+      });
+      if (out) toast(out.tested ? `${out.name}: ${out.tested.model} answered in ${out.tested.ms} ms` : `${out.name} ${out.enabled ? 'enabled' : 'disabled'}${out.isDefault ? ' (default)' : ''}`, 'success');
+    } else if (i.kind === 'tracker') {
+      const s = i.settings ?? {};
+      const jira = i.id === 'jira';
+      const out = await modal({
+        title: i.name,
+        subtitle: jira
+          ? 'Import epics and stories (with acceptance criteria) and file bugs from exploratory findings. Cloud: account email + API token (id.atlassian.com → Security → API tokens) in secret <b>JIRA_API_TOKEN</b>. Data Center: a personal access token in the same secret; add its host to TF_TRACKER_EXTRA_HOSTS.'
+          : 'Epics are issues labelled with the epic label; stories are their sub-issues or story-labelled issues with an <code>epic:&lt;number&gt;</code> label. Milestones become sprints. Token: secret <b>GITHUB_ISSUES_TOKEN</b> (Issues read/write), falling back to GITHUB_TOKEN.',
+        fields: jira ? [
+          { name: 'enabled', label: 'Enabled', type: 'checkbox', value: i.enabled },
+          { name: 'deployment', label: 'Deployment', type: 'select', value: s.deployment ?? 'cloud', options: [{ value: 'cloud', label: 'Jira Cloud' }, { value: 'datacenter', label: 'Jira Data Center / Server' }] },
+          { name: 'baseUrl', label: 'Site URL', value: s.baseUrl ?? '', placeholder: 'https://acme.atlassian.net' },
+          { name: 'project', label: 'Project key', value: s.project ?? '', placeholder: 'CHK' },
+          { name: 'email', label: 'Account email (Cloud)', value: s.email ?? '' },
+          { name: 'storyTypes', label: 'Story issue types', value: s.storyTypes ?? 'Story', hint: 'Comma-separated, e.g. Story, Task' },
+          { name: 'bugType', label: 'Bug issue type', value: s.bugType ?? 'Bug' },
+          { name: 'sprintField', label: 'Sprint field id', value: s.sprintField ?? '', hint: 'Usually customfield_10020 on Cloud' },
+          { name: 'criteriaField', label: 'Acceptance-criteria field id (optional)', value: s.criteriaField ?? '', hint: 'Empty: read the "Acceptance criteria" section or Given/When/Then lines of the description' },
+        ] : [
+          { name: 'enabled', label: 'Enabled', type: 'checkbox', value: i.enabled },
+          { name: 'repo', label: 'Repository (owner/name)', value: s.repo ?? '', placeholder: 'empty = the GitHub integration repo' },
+          { name: 'epicLabel', label: 'Epic label', value: s.epicLabel ?? 'epic' },
+          { name: 'storyLabel', label: 'Story label', value: s.storyLabel ?? 'story' },
+          { name: 'keyPrefix', label: 'Key prefix', value: s.keyPrefix ?? 'GH', hint: 'Issue #42 becomes GH-42 (story keys and branches)' },
+          { name: 'bugLabels', label: 'Labels for filed bugs', value: s.bugLabels ?? 'bug,testforge' },
+        ],
+        submitLabel: 'Save',
+        onSubmit: (v) => api(`/trackers/${i.id}`, { method: 'PATCH', body: v }),
+      });
+      if (out) toast(out.ready ? ` ready` : `Saved. Still needed: ${out.problems.join(', ')}`, out.ready ? 'success' : 'info');
+    } else if (i.kind === 'chat') {
+      const s = i.settings ?? {};
+      const ch = (await api('/chat')).find((x) => x.id === i.id);
+      const ev = (s.events ?? '').split(',');
+      const dg = (s.digests ?? '').split(',');
+      const out = await modal({
+        title: i.name,
+        subtitle: `Webhook: secret <b>${esc(ch.secret)}</b> ${ch.problems.length ? `(<b>${esc(ch.problems[0])}</b>)` : '(set)'}. ${i.id === 'gchat' ? 'In Google Chat: space → Apps &amp; integrations → Webhooks.' : 'In Teams: channel → Workflows → "Post to a channel when a webhook request is received".'}`,
+        fields: [
+          { name: 'enabled', label: 'Enabled', type: 'checkbox', value: i.enabled },
+          { name: 'pr', label: 'Pull requests raised', type: 'checkbox', value: ev.includes('pr') },
+          { name: 'bug', label: 'Bugs filed', type: 'checkbox', value: ev.includes('bug') },
+          { name: 'run', label: 'Test run status', type: 'checkbox', value: ev.includes('run') },
+          { name: 'device', label: 'Admin notices (new devices, emulators, simulators)', type: 'checkbox', value: ev.includes('device') },
+          { name: 'runs', label: 'Which runs', type: 'select', value: s.runs ?? 'failed', options: [{ value: 'failed', label: 'Failed, flaky or errored only' }, { value: 'all', label: 'Every finished run' }] },
+          { name: 'daily', label: 'Daily QA report', type: 'checkbox', value: ev.includes('digest') && dg.includes('daily') },
+          { name: 'weekly', label: 'Weekly QA report (Mondays)', type: 'checkbox', value: ev.includes('digest') && dg.includes('weekly') },
+          { name: 'monthly', label: 'Monthly QA report (1st of the month)', type: 'checkbox', value: ev.includes('digest') && dg.includes('monthly') },
+          { name: 'digestHour', label: 'Report hour (0-23)', type: 'number', value: s.digestHour ?? '9' },
+          { name: 'timezone', label: 'Timezone', value: s.timezone ?? 'UTC', placeholder: 'Asia/Kolkata' },
+          { name: 'test', label: 'Send a test message after saving', type: 'checkbox' },
+        ],
+        submitLabel: 'Save',
+        onSubmit: async (v) => {
+          const digests = ['daily', 'weekly', 'monthly'].filter((p) => v[p]);
+          const events = ['pr', 'bug', 'run', 'device'].filter((e) => v[e]).concat(digests.length ? ['digest'] : []);
+          const saved = await api(`/chat/${i.id}`, { method: 'PATCH', body: { enabled: v.enabled, events: events.join(','), runs: v.runs, digests: digests.join(','), digestHour: Number(v.digestHour), timezone: v.timezone } });
+          if (v.test) await api(`/chat/${i.id}/test`, { method: 'POST' });
+          return { ...saved, tested: v.test };
+        },
+      });
+      if (out) toast(out.tested ? `Saved. Test message posted to ${out.name}.` : `Saved ${out.name}.`, 'success');
     } else if (i.kind === 'schedule') {
       const out = await modal({
         title: i.name,

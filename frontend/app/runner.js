@@ -1,8 +1,10 @@
 import { $, $$, api, byText, copyText, esc, fmtMs, hydrateShell, qs, requires, setBadge, BADGE, toast } from './core.js';
 import { mountAgents } from './agents.js';
+import { mountExplore } from './explore.js';
+import { mountDeviceLab } from './devices.js';
 
 const TYPE_IDS = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'crossbrowser'];
-const BROWSER_IDS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari'];
+const BROWSER_IDS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari', 'chrome', 'edge'];
 const STORE_KEY = 'tf.runner.selection';
 
 const el = {
@@ -26,11 +28,34 @@ const secCb = secLabel.querySelector('input');
 secCb.dataset.type = 'security';
 secLabel.querySelector('[data-design-text-token="label-lg"]').textContent = 'Security (Cookies, CSP, XSS)';
 crossLabel.before(secLabel);
+// Integration and Health use the same card component.
+for (const [type, label] of [['integration', 'Integration (UI ↔ API)'], ['health', 'Daily Health (read-only)']]) {
+  const card = secLabel.cloneNode(true);
+  card.querySelector('input').dataset.type = type;
+  card.querySelector('input').checked = false;
+  card.querySelector('[data-design-text-token="label-lg"]').textContent = label;
+  crossLabel.after(card);
+}
 const allTypeCbs = () => $$('.test-type-cb');
+// Branded browsers (installed Google Chrome / Microsoft Edge, stable channel): cloned from the design's last browser card.
+{
+  const cards = $$('.browser-cb').map((cb) => cb.closest('label'));
+  let after = cards[cards.length - 1];
+  for (const [name, note] of [['Google Chrome', 'branded · stable channel'], ['Microsoft Edge', 'branded · stable channel']]) {
+    const card = cards[0].cloneNode(true);
+    const spans = card.querySelectorAll('span.flex.flex-col > span');
+    spans[0].textContent = name;
+    spans[1].textContent = note;
+    card.querySelector('input').checked = false;
+    after.after(card);
+    after = card;
+  }
+}
 const browserCbs = $$('.browser-cb');
 browserCbs.forEach((cb, i) => { cb.dataset.browser = BROWSER_IDS[i]; });
 
 let headed = false;
+let deviceLab = null; // Device Lab: emulated devices added to the Run
 let envs = [];
 let catalog = null;
 let avgTestMs = 2500;
@@ -46,6 +71,7 @@ function selection() {
     retries: Number(el.retries.value),
     headed,
     grep: grep || undefined,
+    devices: deviceLab?.selected() ?? [],
   };
 }
 
@@ -58,13 +84,13 @@ function render() {
   const specs = catalog
     ? catalog.tests.filter((t) => s.types.some((ty) => t.tags.includes('@' + ty)) && (!grep || new RegExp(grep).test(t.tags.join(' ') + ' ' + t.title))).length
     : 0;
-  const targets = s.browsers.length + (s.types.includes('api') ? 1 : 0);
+  const targets = s.browsers.length + s.devices.length + (s.types.includes('api') ? 1 : 0);
   el.typesCount.textContent = `${s.types.length} selected`;
-  el.browsersCount.textContent = `${s.browsers.length} active`;
-  el.matrix.textContent = catalog ? `${specs} specs × ${s.browsers.length} targets = ${(specs * Math.max(1, s.browsers.length)).toLocaleString()} jobs` : 'Loading catalog…';
+  el.browsersCount.textContent = `${s.browsers.length} active${s.devices.length ? ` + ${s.devices.length} device(s)` : ''}`;
+  el.matrix.textContent = catalog ? `${specs} specs × ${s.browsers.length + s.devices.length} targets = ${(specs * Math.max(1, s.browsers.length + s.devices.length)).toLocaleString()} jobs` : 'Loading catalog…';
   const tags = s.types.map((t) => '@' + t).join('|');
   const grepArg = [tags && `(${tags})`, grep].filter(Boolean).join(' + ');
-  el.cli.textContent = `BASE_URL=${s.targetUrl} npx playwright test${grepArg ? ` --grep "${grepArg}"` : ''} ${s.browsers.map((b) => `--project=${b}`).join(' ')}${s.types.includes('api') ? ' --project=api' : ''} --workers=${s.workers} --retries=${s.retries}${headed ? ' --headed' : ''}`;
+  el.cli.textContent = `BASE_URL=${s.targetUrl} npx playwright test${grepArg ? ` --grep "${grepArg}"` : ''} ${[...s.browsers, ...s.devices.map((d) => `device-${d}`)].map((b) => `--project=${b}`).join(' ')}${s.types.includes('api') ? ' --project=api' : ''} --workers=${s.workers} --retries=${s.retries}${headed ? ' --headed' : ''}`;
   if (el.estimate) el.estimate.textContent = catalog ? `Est. ${fmtMs((specs * Math.max(1, targets) * avgTestMs) / s.workers)}` : 'Est. —';
   el.workersVal.textContent = `${s.workers} / 8`;
   for (const cb of allTypeCbs()) {
@@ -95,7 +121,7 @@ function setMode(isHeaded) {
 
 const PRESETS = {
   'pr-fast': { types: ['smoke', 'sanity', 'api'], browsers: ['chromium'], workers: 6, retries: 1, label: 'PR Fast Gate' },
-  'full-nightly': { types: [...TYPE_IDS, 'security'], browsers: BROWSER_IDS, workers: 4, retries: 2, label: 'Full Nightly' },
+  'full-nightly': { types: [...TYPE_IDS, 'security', 'integration'], browsers: BROWSER_IDS, workers: 4, retries: 2, label: 'Full Nightly' },
   'visual-a11y': { types: ['visual', 'a11y'], browsers: ['chromium', 'webkit', 'mobile-safari'], workers: 4, retries: 1, label: 'Visual + WCAG Audit' },
 };
 function applyPreset(id, btn) {
@@ -169,6 +195,10 @@ async function init() {
   });
 
   render();
+  mountDeviceLab({ anchor: el.run.closest('section'), onChange: render, currentEnv: () => el.envSelect.value })
+    .then((lab) => { deviceLab = lab; render(); })
+    .catch((e) => toast(`Device Lab unavailable: ${e.message}`, 'error'));
+  mountExplore({ anchor: el.run.closest('section'), currentEnv: () => el.envSelect.value, environments: envs });
   mountAgents({ anchor: el.run.closest('section'), runButton: el.run, selection, environments: envs })
     .catch((e) => toast(`QA agents unavailable: ${e.message}`, 'error'));
   try {

@@ -161,7 +161,7 @@ export const quarantine = {
 
 // ─── Integrations (CI gates, schedules, webhooks, GitHub) ────────────
 export interface Integration {
-  id: string; name: string; description: string; kind: 'ci' | 'schedule' | 'webhook' | 'github';
+  id: string; name: string; description: string; kind: 'ci' | 'schedule' | 'webhook' | 'github' | 'ai' | 'tracker' | 'chat' | 'devices';
   enabled: boolean; cron?: string; preset?: Record<string, unknown>; settings?: Record<string, string>;
 }
 
@@ -174,6 +174,20 @@ const defaultIntegrations = (): Integration[] => [
       settings: { notifyUpdates: 'false', mention: '' } },
     { id: 'github', name: 'GitHub repository (PR-only)', description: 'Generated specs are delivered by pull request; direct pushes are blocked', kind: 'github', enabled: false,
       settings: { repo: config.github.repo, baseBranch: config.github.baseBranch, specRoot: config.github.specRoot } },
+    { id: 'device-lab', name: 'Device Lab (mobile apps)', description: 'Appium server, Android SDK and BrowserStack App Automate for native Android / iOS app testing', kind: 'devices', enabled: true,
+      settings: { appiumUrl: 'http://127.0.0.1:4723', androidSdk: '', browserstack: 'true' } },
+    { id: 'gchat', name: 'Google Chat', description: 'PRs, bugs, run status and daily/weekly/monthly QA reports (secret GOOGLE_CHAT_WEBHOOK_URL)', kind: 'chat', enabled: false,
+      settings: { events: 'pr,bug,run,digest,device', runs: 'failed', digests: 'daily,weekly,monthly', digestHour: '9', timezone: 'UTC' } },
+    { id: 'teams', name: 'Microsoft Teams', description: 'PRs, bugs, run status and daily/weekly/monthly QA reports (secret TEAMS_WEBHOOK_URL)', kind: 'chat', enabled: false,
+      settings: { events: 'pr,bug,run,digest,device', runs: 'failed', digests: 'daily,weekly,monthly', digestHour: '9', timezone: 'UTC' } },
+    { id: 'jira', name: 'Jira', description: 'Import epics & stories; file bugs from exploratory findings (secret JIRA_API_TOKEN)', kind: 'tracker', enabled: false,
+      settings: { baseUrl: '', project: '', email: '', deployment: 'cloud', storyTypes: 'Story', bugType: 'Bug', sprintField: 'customfield_10020', criteriaField: '' } },
+    { id: 'github-issues', name: 'GitHub Issues', description: 'Import epic/story issues; file bugs as issues (secret GITHUB_ISSUES_TOKEN or GITHUB_TOKEN)', kind: 'tracker', enabled: false,
+      settings: { repo: '', epicLabel: 'epic', storyLabel: 'story', keyPrefix: 'GH', bugLabels: 'bug,testforge' } },
+    { id: 'ai-claude', name: 'Claude (Anthropic)', description: 'Generate specs with Claude (secret ANTHROPIC_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'claude-opus-5-5', isDefault: 'true' } },
+    { id: 'ai-copilot', name: 'GitHub Copilot (GitHub Models)', description: 'Generate specs with GitHub Models (secret GITHUB_MODELS_TOKEN)', kind: 'ai', enabled: false, settings: { model: 'openai/gpt-4.1', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-gemini', name: 'Google Gemini', description: 'Generate specs with Gemini (secret GEMINI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'gemini-2.5-pro', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-grok', name: 'xAI Grok', description: 'Generate specs with Grok (secret XAI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'grok-4', endpoint: '', isDefault: 'false' } },
 ];
 
 const integrationStore = new JsonStore<{ integrations: Integration[] }>('integrations.json', () => ({ integrations: defaultIntegrations() }));

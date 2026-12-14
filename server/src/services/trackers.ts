@@ -1,0 +1,243 @@
+/**
+ * Jira and GitHub Issues: list epics, import their stories into the Sprint → Epic → Story registry
+ * (with acceptance criteria for AI authoring), and file exploratory findings as bugs.
+ *
+ * Credentials come only from the secrets vault and are sent only to the configured tracker host
+ * (Jira: *.atlassian.net or TF_TRACKER_EXTRA_HOSTS; GitHub: the configured GitHub API URL).
+ */
+import { config } from '../config';
+import {
+  checkJiraUrl, FIELD_RE, githubBugBody, githubEpicRef, githubItem, ISSUE_KEY_RE, jiraBugBody, jiraItem, labelNames,
+  PROJECT_KEY_RE, REPO_RE, TRACKER_IDS, type BugInput, type TrackerId, type TrackerItem,
+} from '../lib/trackers';
+import { bugReport, findingsOf } from './findings';
+import { bugs, type FiledBug } from './bugs';
+import { notifyBug } from './chat';
+import { githubSettings } from './github';
+import { integrations, secrets } from './settings';
+import { workItems } from './workitems';
+
+const EXTRA_HOSTS = () => process.env.TF_TRACKER_EXTRA_HOSTS ?? '';
+
+export class TrackerError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+// ── Settings ────────────────────────────────────────────────────────
+function jiraCfg() {
+  const s = integrations.get('jira')?.settings ?? {};
+  return {
+    enabled: !!integrations.get('jira')?.enabled,
+    baseUrl: s.baseUrl ?? '', project: s.project ?? '', email: s.email ?? '',
+    deployment: (s.deployment === 'datacenter' ? 'datacenter' : 'cloud') as 'cloud' | 'datacenter',
+    storyTypes: (s.storyTypes || 'Story').split(',').map((t) => t.trim()).filter(Boolean),
+    bugType: s.bugType || 'Bug', sprintField: s.sprintField ?? '', criteriaField: s.criteriaField ?? '',
+    token: secrets.value('JIRA_API_TOKEN'),
+  };
+}
+
+function ghCfg() {
+  const s = integrations.get('github-issues')?.settings ?? {};
+  return {
+    enabled: !!integrations.get('github-issues')?.enabled,
+    repo: s.repo || githubSettings().repo,
+    epicLabel: s.epicLabel || 'epic', storyLabel: s.storyLabel || 'story',
+    keyPrefix: (s.keyPrefix || 'GH').toUpperCase(),
+    bugLabels: (s.bugLabels || 'bug,testforge').split(',').map((l) => l.trim()).filter(Boolean),
+    token: secrets.value('GITHUB_ISSUES_TOKEN') || secrets.value('GITHUB_TOKEN'),
+  };
+}
+
+function problems(id: TrackerId): string[] {
+  const out: string[] = [];
+  if (id === 'jira') {
+    const c = jiraCfg();
+    if (!c.enabled) out.push('disabled');
+    try { checkJiraUrl(c.baseUrl, EXTRA_HOSTS()); } catch (e) { out.push((e as Error).message); }
+    if (!PROJECT_KEY_RE.test(c.project)) out.push('project key missing (e.g. CHK)');
+    if (c.deployment === 'cloud' && !c.email) out.push('account email missing');
+    if (!c.token) out.push('secret JIRA_API_TOKEN missing');
+  } else {
+    const c = ghCfg();
+    if (!c.enabled) out.push('disabled');
+    if (!REPO_RE.test(c.repo)) out.push('repository missing (owner/name)');
+    if (!/^[A-Z][A-Z0-9]{1,9}$/.test(c.keyPrefix)) out.push('key prefix must be 2-10 capital letters/digits');
+    if (!c.token) out.push('secret GITHUB_ISSUES_TOKEN (or GITHUB_TOKEN) missing');
+  }
+  return out;
+}
+
+export function listTrackers() {
+  return TRACKER_IDS.map((id) => {
+    const i = integrations.get(id)!;
+    const p = problems(id);
+    return { id, name: i.name, enabled: i.enabled, ready: !p.length, problems: p, settings: i.settings ?? {} };
+  });
+}
+
+export function configureTracker(id: string, input: Record<string, unknown>) {
+  if (!TRACKER_IDS.includes(id as TrackerId)) throw new TrackerError(`Unknown tracker ${id}`, 404);
+  const str = (k: string) => (input[k] === undefined ? undefined : String(input[k]).trim());
+  const settings: Record<string, string> = {};
+  const set = (k: string, v: string | undefined, ok: (v: string) => boolean, msg: string) => {
+    if (v === undefined) return;
+    if (v !== '' && !ok(v)) throw new TrackerError(msg);
+    settings[k] = v;
+  };
+  if (id === 'jira') {
+    const base = str('baseUrl');
+    if (base !== undefined) settings.baseUrl = base ? checkJiraUrl(base, EXTRA_HOSTS()) : '';
+    set('project', str('project')?.toUpperCase(), (v) => PROJECT_KEY_RE.test(v), 'Project key looks like CHK');
+    set('email', str('email'), (v) => /^[^\s@]+@[^\s@]+$/.test(v), 'Enter the Atlassian account email');
+    set('deployment', str('deployment'), (v) => v === 'cloud' || v === 'datacenter', 'deployment is cloud or datacenter');
+    set('storyTypes', str('storyTypes'), (v) => /^[\w -]{1,40}(,[\w -]{1,40}){0,5}$/.test(v), 'Story issue types: comma-separated names');
+    set('bugType', str('bugType'), (v) => /^[\w -]{1,40}$/.test(v), 'Bug issue type name');
+    set('sprintField', str('sprintField'), (v) => FIELD_RE.test(v), 'Sprint field id looks like customfield_10020');
+    set('criteriaField', str('criteriaField'), (v) => FIELD_RE.test(v), 'Acceptance-criteria field id looks like customfield_10035');
+  } else {
+    set('repo', str('repo'), (v) => REPO_RE.test(v), 'Repository is owner/name');
+    set('epicLabel', str('epicLabel'), (v) => /^[^,]{1,50}$/.test(v), 'Epic label');
+    set('storyLabel', str('storyLabel'), (v) => /^[^,]{1,50}$/.test(v), 'Story label');
+    set('keyPrefix', str('keyPrefix')?.toUpperCase(), (v) => /^[A-Z][A-Z0-9]{1,9}$/.test(v), 'Key prefix: 2-10 capital letters/digits, e.g. GH');
+    set('bugLabels', str('bugLabels'), (v) => /^[^,]{1,50}(,[^,]{1,50}){0,9}$/.test(v), 'Bug labels: comma-separated');
+  }
+  integrations.update(id, { enabled: input.enabled === undefined ? undefined : !!input.enabled, settings });
+  return listTrackers().find((t) => t.id === id);
+}
+
+function ready(id: string) {
+  if (!TRACKER_IDS.includes(id as TrackerId)) throw new TrackerError(`Unknown tracker ${id}`, 404);
+  const p = problems(id as TrackerId);
+  if (p.length) throw new TrackerError(`${integrations.get(id)!.name} is not ready: ${p.join('; ')}. An admin configures it under Environments & CI → Integrations.`);
+  return id as TrackerId;
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────
+async function jira<T>(method: string, route: string, body?: unknown): Promise<T> {
+  const c = jiraCfg();
+  const base = checkJiraUrl(c.baseUrl, EXTRA_HOSTS());
+  const auth = c.deployment === 'cloud' ? `Basic ${Buffer.from(`${c.email}:${c.token}`).toString('base64')}` : `Bearer ${c.token}`;
+  const res = await fetch(`${base}${route}`, {
+    method, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({})) as any;
+  if (!res.ok) {
+    const msg = data?.errorMessages?.join('; ') || Object.values(data?.errors ?? {}).join('; ') || res.statusText;
+    throw new TrackerError(`Jira ${method} ${route.split('?')[0]} → ${res.status}: ${msg}`, res.status === 401 || res.status === 403 ? 502 : res.status === 404 ? 404 : 502);
+  }
+  return data as T;
+}
+
+async function gh<T>(method: string, route: string, body?: unknown): Promise<T> {
+  const c = ghCfg();
+  const res = await fetch(`${config.github.apiUrl}/repos/${c.repo}${route}`, {
+    method, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    headers: {
+      Authorization: `Bearer ${c.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'testforge-qa',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({})) as any;
+  if (!res.ok) throw new TrackerError(`GitHub ${method} ${route.split('?')[0]} → ${res.status}: ${data?.message ?? res.statusText}`, res.status === 404 ? 404 : 502);
+  return data as T;
+}
+
+const jiraApi = () => (jiraCfg().deployment === 'cloud' ? '3' : '2') as '2' | '3';
+
+async function jiraSearch(jql: string, fields: string[], max = 100): Promise<{ key: string; fields: Record<string, unknown> }[]> {
+  const v = jiraApi();
+  // Cloud: the enhanced /search/jql endpoint (the old /search is retired); Data Center: /search.
+  const route = v === '3' ? '/rest/api/3/search/jql' : '/rest/api/2/search';
+  const out = await jira<{ issues: { key: string; fields: Record<string, unknown> }[] }>('POST', route, { jql, fields, maxResults: max });
+  return out.issues ?? [];
+}
+
+const jqlString = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`;
+
+// ── Epics & stories ─────────────────────────────────────────────────
+export async function listEpics(id: string): Promise<TrackerItem[]> {
+  const t = ready(id);
+  if (t === 'jira') {
+    const c = jiraCfg();
+    const base = checkJiraUrl(c.baseUrl, EXTRA_HOSTS());
+    const issues = await jiraSearch(`project = ${jqlString(c.project)} AND issuetype = Epic AND statusCategory != Done ORDER BY updated DESC`, ['summary', 'status', 'issuetype', 'description']);
+    return issues.map((i) => jiraItem(i, base));
+  }
+  const c = ghCfg();
+  const issues = await gh<any[]>('GET', `/issues?state=open&per_page=100&labels=${encodeURIComponent(c.epicLabel)}`);
+  return issues.filter((i) => !i.pull_request).map((i) => githubItem(i, c.keyPrefix, 'epic'));
+}
+
+export async function listStories(id: string, epicKey: string): Promise<TrackerItem[]> {
+  const t = ready(id);
+  const epic = epicKey.toUpperCase();
+  if (!ISSUE_KEY_RE.test(epic)) throw new TrackerError('Epic key looks like CHK-12');
+  if (t === 'jira') {
+    const c = jiraCfg();
+    const base = checkJiraUrl(c.baseUrl, EXTRA_HOSTS());
+    const types = c.storyTypes.map(jqlString).join(', ');
+    const fields = ['summary', 'status', 'issuetype', 'description', 'parent', ...(c.sprintField ? [c.sprintField] : []), ...(c.criteriaField ? [c.criteriaField] : [])];
+    const issues = await jiraSearch(`parent = ${jqlString(epic)} AND issuetype in (${types}) ORDER BY rank ASC`, fields);
+    return issues.map((i) => ({ ...jiraItem(i, base, { sprintField: c.sprintField, criteriaField: c.criteriaField }), epic }));
+  }
+  const c = ghCfg();
+  const [prefix, num] = epic.split('-');
+  if (prefix !== c.keyPrefix) throw new TrackerError(`GitHub epic keys use the prefix ${c.keyPrefix}-`);
+  const n = Number(num);
+  // Sub-issues of the epic issue, plus story-labelled issues that point at it ("epic:12" label or "Epic: #12").
+  const subs = await gh<any[]>('GET', `/issues/${n}/sub_issues?per_page=100`).catch(() => [] as any[]);
+  const labelled = await gh<any[]>('GET', `/issues?state=open&per_page=100&labels=${encodeURIComponent(c.storyLabel)}`);
+  const byNumber = new Map<number, any>();
+  for (const i of subs) if (!i.pull_request) byNumber.set(i.number, i);
+  for (const i of labelled) if (!i.pull_request && githubEpicRef(i) === n) byNumber.set(i.number, i);
+  return [...byNumber.values()]
+    .filter((i) => !labelNames(i).includes(c.epicLabel))
+    .map((i) => githubItem(i, c.keyPrefix, 'story', epic));
+}
+
+/**
+ * Registers the chosen stories (fetched again from the tracker, never trusted from the client) in the
+ * Sprint → Epic → Story registry. Branches are created on GitHub only when createBranches is set.
+ */
+export async function importStories(id: string, input: { epic: string; stories?: string[]; sprint?: string; createBranches?: boolean }) {
+  const all = await listStories(id, String(input.epic ?? ''));
+  const wanted = input.stories?.length ? new Set(input.stories.map((s) => String(s).toUpperCase())) : null;
+  const chosen = all.filter((s) => !wanted || wanted.has(s.key));
+  if (!chosen.length) throw new TrackerError('No matching stories to import');
+  const sprintOverride = input.sprint ? String(input.sprint).slice(0, 40) : undefined;
+  return workItems.importStories(chosen.map((s) => ({ ...s, sprint: sprintOverride ?? s.sprint })), { tracker: id as TrackerId, createBranches: !!input.createBranches });
+}
+
+// ── Bugs from exploratory findings ──────────────────────────────────
+export const filedBugs = (runId: string) => bugs.forRun(runId);
+
+export async function fileBug(trackerId: string, runId: string, findingId: string, actor: string) {
+  const t = ready(trackerId);
+  const already = bugs.find(runId, findingId, t);
+  if (already) return { ...already, duplicate: true };
+  const data = findingsOf(runId);
+  const f = data.findings.find((x) => x.id === findingId);
+  if (!f) throw new TrackerError('Finding not found', 404);
+  const bug: BugInput = {
+    title: `[${f.severity.toUpperCase()}] ${f.title}`,
+    markdown: bugReport(runId, f, data.env.name, config.publicUrl) + `\n\nFiled from TestForge by ${actor}.`,
+    labels: ['testforge', 'exploratory', `severity-${f.severity}`],
+  };
+  let key: string; let url: string;
+  if (t === 'jira') {
+    const c = jiraCfg();
+    const out = await jira<{ key: string }>('POST', `/rest/api/${jiraApi()}/issue`, jiraBugBody(c.project, c.bugType, bug, jiraApi()));
+    key = out.key; url = `${checkJiraUrl(c.baseUrl, EXTRA_HOSTS())}/browse/${out.key}`;
+  } else {
+    const c = ghCfg();
+    const out = await gh<{ number: number; html_url: string }>('POST', '/issues', githubBugBody({ ...bug, labels: [...new Set([...c.bugLabels, ...bug.labels])] }));
+    key = `${c.keyPrefix}-${out.number}`; url = out.html_url;
+  }
+  const rec: FiledBug = { runId, findingId, tracker: t, key, url, severity: f.severity, by: actor, at: new Date().toISOString() };
+  bugs.add(rec);
+  const notification = await notifyBug({ key, url, title: bug.title, severity: f.severity, kind: f.kind, page: f.url, env: data.env.name, runId, by: actor });
+  return { ...rec, duplicate: false, notification };
+}

@@ -5,15 +5,21 @@
 import { config } from '../config';
 import { JsonStore } from '../lib/json-store';
 import { notifyPullRequest } from './notify';
+import { notifyPrToChat, setPrSource } from './chat';
 import { getCatalog } from './catalog';
 import { STORY_KEY_RE, storyFiles, validateStory } from './generated';
 import { branchName, github, githubSettings } from './github';
 import { runs } from './runs';
+import { sprintSlug, type TrackerId, type TrackerItem } from '../lib/trackers';
 
 export interface Story {
   key: string; epic: string; sprint: string; title: string; branch: string;
   remoteBranch: boolean; pr?: { number: number; url: string; draft: boolean };
   lastCommit?: string; createdAt: string; updatedAt: string;
+  /** Imported from Jira / GitHub Issues. */
+  source?: { tracker: TrackerId; url: string; status?: string; importedAt: string };
+  description?: string; criteria?: string;
+  prRaisedAt?: string;
 }
 
 const store = new JsonStore<{ stories: Story[] }>('workitems.json', () => ({ stories: [] }));
@@ -25,8 +31,8 @@ export const workItems = {
   /** Summary tree for the UI/MCP: registered stories merged with tags discovered in specs. */
   async tree() {
     const catalog = await getCatalog();
-    const stories = new Map<string, { key: string; epic?: string; sprint?: string; title?: string; branch?: string; pr?: Story['pr']; specs: number; generated: number }>();
-    for (const s of store.get().stories) stories.set(s.key, { key: s.key, epic: s.epic, sprint: s.sprint, title: s.title, branch: s.branch, pr: s.pr, specs: 0, generated: storyFiles(s.key).length });
+    const stories = new Map<string, { key: string; epic?: string; sprint?: string; title?: string; branch?: string; pr?: Story['pr']; source?: Story['source']; criteria?: string; specs: number; generated: number }>();
+    for (const s of store.get().stories) stories.set(s.key, { key: s.key, epic: s.epic, sprint: s.sprint, title: s.title, branch: s.branch, pr: s.pr, source: s.source, criteria: s.criteria, specs: 0, generated: storyFiles(s.key).length });
     for (const t of catalog.tests) {
       if (!t.story) continue;
       const s = stories.get(t.story) ?? { key: t.story, epic: t.epic, sprint: t.sprint, specs: 0, generated: 0 };
@@ -63,6 +69,38 @@ export const workItems = {
       else d.stories.push({ key, epic, sprint: branch.split('/')[1], title: input.title ?? key, branch, remoteBranch, createdAt: now, updatedAt: now });
     });
     return { story: workItems.get(key)!, note };
+  },
+
+  /** Upserts stories imported from a tracker. Branches are only created on GitHub when asked (and configured). */
+  async importStories(items: TrackerItem[], opts: { tracker: TrackerId; createBranches: boolean }) {
+    const gh = githubSettings();
+    const now = new Date().toISOString();
+    const out: { key: string; branch: string; created: boolean; remoteBranch: boolean; error?: string }[] = [];
+    for (const it of items) {
+      if (!STORY_KEY_RE.test(it.key) || !it.epic || !STORY_KEY_RE.test(it.epic)) { out.push({ key: it.key, branch: '', created: false, remoteBranch: false, error: 'key does not look like ABC-123' }); continue; }
+      const branch = branchName(sprintSlug(it.sprint), it.epic, it.key, it.title);
+      let remoteBranch = false;
+      let error: string | undefined;
+      if (opts.createBranches && gh.repo && gh.token) {
+        try { await github.ensureBranch(branch); remoteBranch = true; } catch (e) { error = (e as Error).message; }
+      }
+      let created = false;
+      store.update((d) => {
+        const existing = d.stories.find((s) => s.key === it.key);
+        const source = { tracker: opts.tracker, url: it.url, status: it.status, importedAt: now };
+        if (existing) {
+          Object.assign(existing, { title: it.title, epic: it.epic!, description: it.description, criteria: it.criteria, source, updatedAt: now });
+          // Keep an existing branch (and its PR); only fill in a branch for stories that never had one pushed.
+          if (!existing.remoteBranch && !existing.pr) { existing.branch = branch; existing.sprint = branch.split('/')[1]; }
+          existing.remoteBranch ||= remoteBranch;
+        } else {
+          created = true;
+          d.stories.push({ key: it.key, epic: it.epic!, sprint: branch.split('/')[1], title: it.title, branch, remoteBranch, source, description: it.description, criteria: it.criteria, createdAt: now, updatedAt: now });
+        }
+      });
+      out.push({ key: it.key, branch: workItems.get(it.key)!.branch, created, remoteBranch, error });
+    }
+    return { imported: out.filter((o) => !o.error || o.branch).length, results: out };
   },
 
   /** Commits the story's generated specs to its branch and opens (or updates) a PR. Never pushes to the base branch. */
@@ -138,6 +176,13 @@ export const workItems = {
       publicUrl: config.publicUrl,
     });
     if (notification.error) console.warn(`[slack] PR #${pr.number}: ${notification.error}`);
-    return { pr, commit, files: files.map((f) => f.rel), notification };
+    const chat = await notifyPrToChat({ repo, number: pr.number, url: pr.url, updated: pr.updated, draft: pr.draft, story: { key: story.key, title: story.title, sprint: story.sprint, epic: story.epic }, files: files.length, raisedBy: opts.raisedBy, lastRun: lastRun ? { status: lastRun.status, passed: lastRun.counts.passed, failed: lastRun.counts.failed, flaky: lastRun.counts.flaky } : null }).catch(() => []);
+    store.update((d) => { const s = d.stories.find((x) => x.key === story.key)!; s.prRaisedAt = new Date().toISOString(); });
+    return { pr, commit, files: files.map((f) => f.rel), notification, chat };
   },
 };
+
+setPrSource((ts) => {
+  const s = store.get().stories.filter((x) => x.prRaisedAt && Date.parse(x.prRaisedAt) >= ts);
+  return { opened: s.length, stories: s.map((x) => x.key) };
+});

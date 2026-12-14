@@ -42,9 +42,17 @@ export interface RunRequest {
   actor?: string;
   /** Set by the QA-agent service for runs it starts. Never taken from clients. */
   agentId?: string;
+  /** Device Lab: emulated devices for web tests (ids from /api/devices); each becomes a device-<id> project. */
+  devices?: string[];
+  /** Native app run: an app build on Device Lab targets (Appium); each target becomes an app-<id> project. */
+  app?: { buildId: string; targets: string[] };
+  /** Exploratory-testing settings (passed to the explorer as TF_EXPLORE). Set via /api/explore only. */
+  explore?: Record<string, unknown>;
 }
 
 export type FinishListener = (run: RunRec) => void;
+/** Resolves devices / app targets at spawn time (registered by the Device Lab; avoids an import cycle). */
+export type DeviceResolver = (req: RunRequest, runId: string, label: string) => Promise<{ devices: unknown[]; apps: unknown[] }>;
 
 export interface StepRec { id: string; parentId?: string; title: string; category: string; startTime: number; duration?: number; error?: { message: string }; location?: { file: string; line: number } }
 export interface LogRec { kind: 'console' | 'network' | 'pageerror' | 'stdout' | 'stderr'; ts: number; level?: string; text?: string; method?: string; url?: string; status?: number | null; ms?: number | null; failure?: string }
@@ -80,6 +88,10 @@ class RunManager {
   private lastFrame = new Map<string, Record<string, unknown>>(); // `${runId}:${testId}` → frame event
   private dirty = new Set<string>();
   private finishListeners = new Set<FinishListener>();
+  private preparing = new Set<string>();
+  private resolveDevices: DeviceResolver | null = null;
+
+  setDeviceResolver(fn: DeviceResolver) { this.resolveDevices = fn; }
 
   /** Called once for every run that reaches a terminal state. Returns an unsubscribe function. */
   onFinish(fn: FinishListener) {
@@ -210,14 +222,36 @@ class RunManager {
   }
 
   private pump() {
-    while (this.procs.size < config.maxConcurrentRuns && this.queue.length) {
+    while (this.procs.size + this.preparing.size < config.maxConcurrentRuns && this.queue.length) {
       const id = this.queue.shift()!;
       const run = this.runs.get(id);
       if (run && run.status === 'queued') this.spawn(run);
     }
   }
 
-  private spawn(run: RunRec) {
+private spawn(run: RunRec) {
+    const req = run.request;
+    if (!req.devices?.length && !req.app) return this.launch(run, {});
+    if (!this.resolveDevices) { run.error = 'Device Lab is not available'; this.finish(run, 'error', null); return; }
+    this.preparing.add(run.id);
+    run.status = 'running';
+    run.startedAt = Date.now();
+    this.pushLog(run, req.app ? 'Preparing native-app targets (BrowserStack uploads can take a minute)…' : 'Preparing device profiles…');
+    this.broadcastSummary(run);
+    this.resolveDevices(req, run.id, run.label).then((r) => {
+      this.preparing.delete(run.id);
+      if ((run.status as RunStatus) === 'aborted') { this.finish(run, 'aborted', null); this.pump(); return; }
+      this.launch(run, { TF_DEVICES: r.devices.length ? JSON.stringify(r.devices) : '', TF_APP_TARGETS: r.apps.length ? JSON.stringify(r.apps) : '' });
+    }).catch((e) => {
+      this.preparing.delete(run.id);
+      run.error = (e as Error).message;
+      this.pushLog(run, `Device Lab: ${run.error}`, 'stderr');
+      this.finish(run, 'error', null);
+      this.pump();
+    });
+  }
+
+  private launch(run: RunRec, extraEnv: Record<string, string>) {
     const req = run.request;
     const { args } = buildArgs(req, run.env.readOnly);
     const dir = this.runDir(run.id);
@@ -237,6 +271,10 @@ class RunManager {
       TF_RETRIES: String(clamp(req.retries ?? 0, 0, 5)),
       TF_HEADED: req.headed ? '1' : '0',
       TF_FORCE_AUTH: req.forceAuth ? '1' : '0',
+      TF_EXPLORE: req.explore ? JSON.stringify(req.explore) : '',
+      TF_DEVICES: '',
+      TF_APP_TARGETS: '',
+      ...extraEnv,
       TF_TRACE: req.trace ?? 'retain-on-failure',
       TF_WEBHOOK_URL: slack?.enabled ? secrets.value('SLACK_WEBHOOK_URL') : '',
       FORCE_COLOR: '0',
@@ -443,8 +481,11 @@ export function buildArgs(req: RunRequest, readOnly: boolean): { args: string[];
   let projects: string[];
   if (req.projects?.length) projects = req.projects;
   else {
-    const browsers = (req.browsers?.length ? req.browsers : ['chromium']).filter((b) => (BROWSER_PROJECTS as readonly string[]).includes(b));
+    const onDevices = !!req.devices?.length || !!req.app;
+    const browsers = (req.browsers?.length ? req.browsers : onDevices ? [] : ['chromium']).filter((b) => (BROWSER_PROJECTS as readonly string[]).includes(b));
     projects = [...browsers];
+    for (const d of req.devices ?? []) if (/^[a-z0-9][a-z0-9-]{0,59}$/.test(d)) projects.push(`device-${d}`);
+    for (const a of req.app?.targets ?? []) if (/^[a-z0-9][a-z0-9-]{0,99}$/.test(a)) projects.push(`app-${a}`);
     const apiSelected = (req.types ?? []).includes('api') || (!req.types?.length && files.some((f) => f.includes('.api.spec.')));
     if (apiSelected || (!req.types?.length && !files.length)) projects.push('api');
   }
@@ -459,7 +500,7 @@ export function buildArgs(req: RunRequest, readOnly: boolean): { args: string[];
 function describe(req: RunRequest) {
   if (req.updateSnapshots) return 'Baseline update';
   if (req.files?.length) return req.files.length === 1 ? req.files[0] : `${req.files.length} specs`;
-  const names: Record<string, string> = { smoke: 'Smoke', sanity: 'Sanity', e2e: 'E2E', regression: 'Regression', api: 'API', visual: 'Visual', a11y: 'WCAG', perf: 'Vitals', crossbrowser: 'Cross-Browser', security: 'Security' };
+  const names: Record<string, string> = { smoke: 'Smoke', sanity: 'Sanity', e2e: 'E2E', regression: 'Regression', api: 'API', visual: 'Visual', a11y: 'WCAG', perf: 'Vitals', integration: 'Integration', health: 'Health', crossbrowser: 'Cross-Browser', security: 'Security' };
   const t = (req.types ?? []).map((x) => names[x] ?? x);
   const base = t.length >= 9 ? 'Full Matrix' : t.length ? t.join(' + ') : 'All specs';
   return req.grep ? `${base} · ${req.grep}` : base;

@@ -5,7 +5,7 @@
  */
 import { $, $$, api, BADGE, can, esc, fmtAgo, fmtMs, modal, onMessage, toast } from './core.js';
 
-const SUITE_LABEL = { smoke: 'Smoke', sanity: 'Sanity', e2e: 'E2E', regression: 'Regression', api: 'API', visual: 'Visual', a11y: 'WCAG', perf: 'Vitals', crossbrowser: 'Cross-Browser', security: 'Security' };
+const SUITE_LABEL = { smoke: 'Smoke', sanity: 'Sanity', e2e: 'E2E', regression: 'Regression', api: 'API', visual: 'Visual', a11y: 'WCAG', perf: 'Vitals', integration: 'Integration', health: 'Health', crossbrowser: 'Cross-Browser', security: 'Security' };
 const STEP_CLS = { passed: 'bg-success', failed: 'bg-error', running: 'bg-secondary animate-pulse', pending: 'bg-surface-container-highest', skipped: 'bg-outline' };
 const EXEC_BADGE = { passed: ['PASS', BADGE.pass], failed: ['FAIL', BADGE.fail], running: ['RUNNING', BADGE.info], error: ['ERROR', BADGE.fail], aborted: ['ABORTED', BADGE.idle] };
 const BTN = 'inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container-highest transition-colors duration-state-change';

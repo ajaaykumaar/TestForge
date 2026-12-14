@@ -2,6 +2,7 @@
  * TestForge demo target app. Small but realistic surface for the sample specs:
  * session auth with two roles, catalog, cart + promo, checkout, admin order
  * fulfilment, REST + GraphQL APIs, CSP/security headers and a review form for XSS checks.
+ * /workplace adds an enterprise app (Acme Workplace): see src/workplace/routes.ts.
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { buildSchema, graphql } from 'graphql';
@@ -12,6 +13,7 @@ import {
   priceCart, products, reviews, seedUsers, sessions, users, type Order, type User,
 } from './store.js';
 import * as v from './views.js';
+import { workplace } from './workplace/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.DEMO_PORT ?? 4100);
@@ -108,6 +110,11 @@ app.get('/orders/:id', requireUser(), (req, res) => {
 });
 app.get('/admin/orders', requireUser('admin'), (req, res) => page(req, res, 'Admin · Orders', v.ordersPage([...orders.values()].reverse(), true)));
 app.get('/login', (req, res) => page(req, res, 'Sign in', v.loginPage(String(req.query.next ?? '/'))));
+
+// ── Acme Workplace (enterprise module: expenses, approvals, leave, people, reports) ──
+const wp = workplace();
+app.use('/workplace', wp.html);
+app.use('/api/workplace', wp.api);
 
 // ── REST API ──────────────────────────────────────────────────────────
 const api = express.Router();

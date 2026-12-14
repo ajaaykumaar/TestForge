@@ -4,8 +4,8 @@
  */
 import { Cron } from 'croner';
 
-export const SUITES = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'crossbrowser', 'security'] as const;
-export const BROWSERS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari'] as const;
+export const SUITES = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'crossbrowser', 'security', 'integration', 'health'] as const;
+export const BROWSERS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari', 'chrome', 'edge'] as const;
 
 /** Pipeline checks an agent can run around the test suites, in execution order. */
 export const PIPELINE_CHECKS = {
@@ -60,6 +60,11 @@ export const TEMPLATES: AgentTemplate[] = [
     gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 2, maxDurationMin: 0 }, schedule: { enabled: false, cron: '0 1 * * 1-5', timezone: 'UTC' },
   },
   {
+    id: 'cross-browser', name: 'Cross-Browser Matrix', description: 'Smoke, cross-browser and E2E journeys on all 7 browsers: Chromium, Firefox, WebKit (Safari), Chrome, Edge, mobile Chrome and mobile Safari.',
+    suites: ['smoke', 'crossbrowser', 'e2e'], browsers: [...BROWSERS], checks: ['preflight', 'freshAuth', 'triage', 'gates', 'notify'],
+    gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 2, maxDurationMin: 45 }, schedule: { enabled: false, cron: '0 4 * * 1-5', timezone: 'UTC' },
+  },
+  {
     id: 'pr-gate', name: 'PR Fast Gate', description: 'Smoke, sanity and API on Chromium. Fast feedback for every change.',
     suites: ['smoke', 'sanity', 'api'], browsers: ['chromium'], checks: ['preflight', 'triage', 'gates'],
     gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 2, maxDurationMin: 15 }, schedule: { enabled: false, cron: '0 * * * *', timezone: 'UTC' },
@@ -78,6 +83,11 @@ export const TEMPLATES: AgentTemplate[] = [
     id: 'security-sweep', name: 'Security Sweep', description: 'Cookie flags, CSP, XSS probes and API contract checks.',
     suites: ['security', 'api'], browsers: ['chromium'], checks: ['preflight', 'gates', 'notify'],
     gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 0, maxDurationMin: 20 }, schedule: { enabled: false, cron: '0 6 * * 1', timezone: 'UTC' },
+  },
+  {
+    id: 'prod-daily-health', name: 'Prod Daily Health', description: 'Read-only health checks on production every morning: uptime, latency budgets, sign-in, key pages without errors, TLS expiry. Point it at a read-only environment.',
+    suites: ['health'], browsers: ['chromium', 'mobile-chrome'], checks: ['preflight', 'triage', 'gates', 'notify'],
+    gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 1, maxDurationMin: 10 }, schedule: { enabled: true, cron: '0 6 * * *', timezone: 'UTC' },
   },
   {
     id: 'smoke-monitor', name: 'Smoke Monitor', description: 'Smoke checks every 30 minutes; alerts on Slack when the app breaks.',

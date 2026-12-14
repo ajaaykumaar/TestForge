@@ -1,4 +1,5 @@
 import { $, $$, api, BADGE, byText, esc, fmtMs, can, hydrateShell, modal, qs, requires, setBadge, toast } from './core.js';
+import { mountFindings, fileBug } from './explore.js';
 
 const subtitle = $('main > header h1').nextElementSibling;
 const headerRight = $('main > header').lastElementChild;
@@ -22,10 +23,28 @@ reportLink.textContent = 'Open HTML report';
 reportLink.hidden = true;
 headerRight.prepend(reportLink);
 
+// Retest (confirmation testing): re-run only this run's failed tests, once, without retries.
+const retestBtn = document.createElement('button');
+retestBtn.type = 'button';
+retestBtn.className = 'inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container-highest transition-colors duration-state-change';
+retestBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]" aria-hidden="true">replay</span><span>Retest failures</span>';
+retestBtn.hidden = true;
+requires(retestBtn, 'run');
+headerRight.prepend(retestBtn);
+retestBtn.addEventListener('click', async () => {
+  if (retestBtn.dataset.gated || !report) return;
+  try {
+    const r = await api(`/runs/${report.run.id}/retest`, { method: 'POST', body: {} });
+    location.href = `../live-execution-trace/LiveExecutionTrace.html?run=${encodeURIComponent(r.id)}`;
+  } catch (e) { toast(`Retest not started: ${e.message}`, 'error'); }
+});
+
 function renderCards() {
   const r = report;
   subtitle.textContent = `${r.run.id} · ${r.run.label} · ${r.run.env.name}`;
   if (r.run.reportUrl) { reportLink.href = r.run.reportUrl; reportLink.hidden = false; }
+  retestBtn.hidden = !r.realFailures.length;
+  retestBtn.title = `Re-run the ${r.realFailures.length} failed test(s) once, without retries`;
 
   $('p.text-headline-lg', realCard).textContent = String(r.realFailures.length);
   $$('p', realCard)[1].textContent = r.realFailures.length ? `Failed across all ${r.maxRetries + 1} attempt${r.maxRetries ? 's' : ''}` : 'No deterministic failures';
@@ -228,6 +247,7 @@ async function init() {
   report = await api(`/runs/${encodeURIComponent(id)}/report`);
   history.replaceState(null, '', `?run=${id}`);
   renderCards();
+  if (report.run.request?.explore) mountFindings({ headerRight, runId: id, onFile: fileBug }).catch(() => {});
   renderQuarantine();
   renderVisual();
   renderVitals();

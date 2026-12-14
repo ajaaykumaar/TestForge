@@ -44,6 +44,8 @@ export const env = {
     admin: { username: str('TF_ADMIN_USER'), password: str('TF_ADMIN_PASS') },
     customer: { username: str('TF_CUSTOMER_USER'), password: str('TF_CUSTOMER_PASS') },
   } satisfies Record<Role, { username: string; password: string }>,
+  /** Exploratory-testing settings (JSON in TF_EXPLORE, set by the control plane). Empty = explorer disabled. */
+  explore: parseExplore(process.env.TF_EXPLORE),
   auth: {
     force: bool('TF_FORCE_AUTH'),
     maxAgeMinutes: num('TF_AUTH_MAX_AGE_MIN', 720),
@@ -67,6 +69,37 @@ export const env = {
   /** Public routes swept by smoke/a11y/security/perf specs. Override with TF_ROUTES="/,/pricing". */
   routes: str('TF_ROUTES', '/,/catalog,/cart,/login').split(',').map((r) => r.trim()).filter(Boolean),
 };
+
+export interface ExploreSettings {
+  roles: ('anonymous' | Role)[];
+  start: string[];
+  maxPages: number;
+  maxActionsPerPage: number;
+  fuzz: boolean;
+  a11y: boolean;
+  allowDestructive: boolean;
+  seed: number;
+  slowPageMs: number;
+}
+
+function parseExplore(raw: string | undefined): ExploreSettings | null {
+  if (!raw) return null;
+  let v: Partial<ExploreSettings>;
+  try { v = JSON.parse(raw); } catch { return null; }
+  const clamp = (n: unknown, lo: number, hi: number, d: number) => (Number.isFinite(Number(n)) ? Math.min(hi, Math.max(lo, Math.round(Number(n)))) : d);
+  const roles = (Array.isArray(v.roles) ? v.roles : ['anonymous']).filter((r): r is ExploreSettings['roles'][number] => ['anonymous', 'admin', 'customer'].includes(r));
+  return {
+    roles: roles.length ? roles : ['anonymous'],
+    start: (Array.isArray(v.start) && v.start.length ? v.start : ['/']).filter((s) => typeof s === 'string' && s.startsWith('/')),
+    maxPages: clamp(v.maxPages, 1, 500, 40),
+    maxActionsPerPage: clamp(v.maxActionsPerPage, 0, 50, 6),
+    fuzz: v.fuzz !== false,
+    a11y: v.a11y !== false,
+    allowDestructive: v.allowDestructive === true,
+    seed: clamp(v.seed, 0, 2 ** 31 - 1, 1),
+    slowPageMs: clamp(v.slowPageMs, 500, 60_000, 3_000),
+  };
+}
 
 export const authDir = path.resolve(__dirname, '..', '.auth', env.envId);
 export const storageStatePath = (role: Role) => path.join(authDir, `${role}.json`);

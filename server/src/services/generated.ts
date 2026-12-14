@@ -56,7 +56,7 @@ export function staticChecks(code: string, storyKey: string): Issue[] {
   if (/password\s*[:=]\s*['"][^'"]{4,}['"]/i.test(code)) err('no-secrets', 'Hard-coded password; use env.credentials or factories', /password\s*[:=]/i);
   if (/\.\$\(|\.\$\$\(|locator\(\s*['"](\/\/|xpath=)/.test(code)) warn('locator-strategy', 'Prefer pm page objects or getByRole/getByTestId over raw CSS/XPath', /\.\$\(|xpath/);
   if (!/\btest\s*\(/.test(code)) err('no-tests', 'No test() declarations found');
-  if (!/@(smoke|sanity|e2e|regression|api|visual|a11y|perf|security|crossbrowser)\b/.test(code)) err('type-tag', 'Add at least one type tag (@smoke, @e2e, @regression, ...)');
+  if (!/@(smoke|sanity|e2e|regression|api|visual|a11y|perf|security|crossbrowser|integration|health)\b/.test(code)) err('type-tag', 'Add at least one type tag (@smoke, @e2e, @regression, ...)');
   if (!new RegExp(`@story-${storyKey}\\b`).test(code)) warn('traceability', `Add the @story-${storyKey} tag (plus @sprint-*/@epic-*) so the spec is traceable and runnable per story`);
   if (!/annotation\s*:\s*\{\s*type:\s*['"]TC['"]/.test(code)) warn('test-case-id', "Add annotation: { type: 'TC', description: 'TC-####' } to each test");
   return issues;

@@ -45,6 +45,8 @@ for (const d of [DATA_DIR, RUNS_DIR, GENERATED_DIR]) fs.mkdirSync(d, { recursive
 export const TYPE_TAGS: Record<string, string> = {
   smoke: '@smoke', sanity: '@sanity', e2e: '@e2e', regression: '@regression', api: '@api',
   visual: '@visual', a11y: '@a11y', perf: '@perf', crossbrowser: '@crossbrowser', security: '@security',
+  integration: '@integration', health: '@health',
 };
 
-export const BROWSER_PROJECTS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari'] as const;
+/** Playwright engines + branded browsers (installed Google Chrome / Microsoft Edge, stable channel). */
+export const BROWSER_PROJECTS = ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari', 'chrome', 'edge'] as const;

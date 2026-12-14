@@ -188,6 +188,45 @@ async function renderUserChip(anchor) {
   anchor.parentElement.append(chip);
 }
 
+/** Admin inbox bell (new devices, emulators, simulators, devices added by other admins). */
+async function renderAdminBell(anchor) {
+  const s = await session;
+  if (!anchor || !(s.permissions ?? []).includes('admin')) return;
+  let bell = $('#tf-bell');
+  if (!bell) {
+    bell = document.createElement('button');
+    bell.id = 'tf-bell';
+    bell.type = 'button';
+    bell.className = 'relative w-8 h-8 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center';
+    bell.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">notifications</span><span data-count hidden class="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-error text-on-error font-mono text-[10px] leading-4 text-center"></span>';
+    bell.setAttribute('aria-label', 'Admin notifications');
+    anchor.parentElement.append(bell);
+    bell.addEventListener('click', openInbox);
+    onMessage((msg) => { if (msg.channel === 'global' && msg.event.type === 'notification:new') refreshBell(); });
+  }
+  refreshBell();
+}
+async function refreshBell() {
+  const bell = $('#tf-bell');
+  if (!bell) return;
+  const { unread } = await api('/notifications').catch(() => ({ unread: 0 }));
+  const c = $('[data-count]', bell);
+  c.hidden = !unread;
+  c.textContent = unread > 99 ? '99+' : String(unread);
+  bell.title = unread ? ` unread admin notification(s)` : 'Admin notifications';
+}
+async function openInbox() {
+  const { items } = await api('/notifications');
+  const rows = items.map((n) => `<li class="flex flex-col gap-gutter-xs p-gutter-sm rounded border ${n.read ? 'border-outline-variant bg-surface-container-low' : 'border-primary/50 bg-surface-container-high'}">
+      <div class="flex items-center justify-between gap-gutter-sm"><span class="font-label text-label-lg text-on-surface">${esc(n.title)}</span><span class="font-mono text-mono-sm text-on-surface-variant shrink-0">${esc(fmtAgo(Date.parse(n.at)))}</span></div>
+      <p class="font-body text-body-sm text-on-surface-variant whitespace-pre-line">${esc(n.body)}</p>
+      ${n.link ? `<a class="font-label text-label-md text-secondary hover:underline" href="..${esc(n.link)}">Open</a>` : ''}
+    </li>`).join('');
+  const p = modal({ title: 'Admin notifications', subtitle: 'New device profiles, newly discovered emulators / simulators / cloud devices, and devices added by admins.', wide: true, submitLabel: 'Mark all read',
+    extra: `<ol class="flex flex-col gap-gutter-sm max-h-[60vh] overflow-y-auto">${rows || '<li class="font-body text-body-sm text-on-surface-variant">Nothing yet.</li>'}</ol>` });
+  if (await p) { await api('/notifications/read', { method: 'POST', body: {} }); refreshBell(); }
+}
+
 export async function hydrateShell() {
   try {
     const meta = await api('/meta');
@@ -202,6 +241,7 @@ export async function hydrateShell() {
     const workers = $$('aside span').find((s) => /Workers Online/.test(s.textContent));
     if (workers) workers.textContent = `${meta.busyWorkers}/${meta.maxWorkers} Workers Busy`;
     renderUserChip(pw);
+    renderAdminBell(pw);
     return meta;
   } catch (e) {
     toast(`Control plane unreachable: ${e.message}`, 'error');

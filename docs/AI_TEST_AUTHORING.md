@@ -26,7 +26,7 @@ Return exactly **one TypeScript file**: a Playwright spec. No prose, no markdown
    test('title', { tag: ['@e2e', '@sprint-24', '@epic-CHK-12', '@story-CHK-101'],
                    annotation: { type: 'TC', description: 'TC-1234' } }, async ({ pm }) => { ... });
    ```
-   - Type tag (one or more): `@smoke @sanity @e2e @regression @api @visual @a11y @perf @security @crossbrowser`
+   - Type tag (one or more): `@smoke @sanity @e2e @regression @api @visual @a11y @perf @security @crossbrowser @integration @health` (`@health` specs must be read-only)
    - Traceability tags: `@sprint-<n>`, `@epic-<KEY>`, `@story-<KEY>` (required for PRs)
    - Add `@destructive` if the test creates or changes data (skipped on read-only envs).
 5. No hard-coded base URLs or credentials: navigate with relative paths; credentials come from `env.credentials`.

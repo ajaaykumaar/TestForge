@@ -1,4 +1,5 @@
-import { $, api, BADGE, copyText, esc, hydrateShell, modal, requires, toast } from './core.js';
+import { $, $$, api, BADGE, copyText, esc, hydrateShell, modal, requires, toast } from './core.js';
+import { importStoriesFlow } from './trackers.js';
 
 const headerSubtitle = $('main > header h1').nextElementSibling;
 const headerRight = $('main > header').lastElementChild;
@@ -30,10 +31,31 @@ function headerButton(label, icon, cls = btnCls) {
   return b;
 }
 const raisePrBtn = requires(headerButton('Raise PR', 'merge'), 'run');
+const importStoriesBtn = requires(headerButton('Import stories', 'cloud_download'), 'run');
 const branchBtn = requires(headerButton('Story branch', 'call_split'), 'run');
 const promptBtn = headerButton('Copy AI prompt', 'content_copy');
-const importBtn = requires(headerButton('Import AI spec', 'auto_awesome', primaryCls), 'run');
+const importBtn = requires(headerButton('Import AI spec', 'upload_file'), 'run');
+const generateBtn = requires(headerButton('Generate with AI', 'auto_awesome', primaryCls), 'run');
 
+/** Imported stories carry acceptance criteria: fill the dialog when the story key matches one. */
+function autofillFromStory(overlay) {
+  const storyEl = overlay && $('[name="story"]', overlay);
+  if (!storyEl) return;
+  const fill = () => {
+    const s = workItems.stories.find((x) => x.key === storyEl.value.trim().toUpperCase());
+    if (!s) return;
+    const set = (name, val) => { const el = $(`[name="${name}"]`, overlay); if (el && val && !el.dataset.touched) el.value = val; };
+    set('sprint', s.sprint?.replace('sprint-', ''));
+    set('epic', s.epic);
+    set('criteria', s.criteria || (s.title ? `Story: ${s.title}` : ''));
+  };
+  $$('input,textarea', overlay).forEach((el) => el !== storyEl && el.addEventListener('input', () => { el.dataset.touched = '1'; }));
+  storyEl.addEventListener('change', fill);
+  fill();
+}
+const lastOverlay = () => $$('form[role="dialog"]').pop()?.parentElement;
+
+importStoriesBtn.addEventListener('click', () => { if (!importStoriesBtn.dataset.gated) importStoriesFlow(reload).catch((e) => toast(e.message, 'error')); });
 // ── Tree ───────────────────────────────────────────────────────────
 const lastStatus = new Map(); // file → 'pass'|'fail'|'flaky'
 const dot = (file) => ({ fail: 'bg-error', flaky: 'bg-warning', pass: 'bg-success' })[lastStatus.get(file)] ?? 'bg-outline';
@@ -177,7 +199,7 @@ addStepBtn.addEventListener('click', async () => {
 });
 
 // ── AI: import / prompt ────────────────────────────────────────────
-const typeOptions = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'security', 'crossbrowser'].map((v) => ({ value: v, label: '@' + v }));
+const typeOptions = ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'security', 'crossbrowser', 'integration', 'health'].map((v) => ({ value: v, label: '@' + v }));
 const storyOptions = () => [{ value: '', label: '— new story key below —' }, ...workItems.stories.map((s) => ({ value: s.key, label: `${s.key}${s.title ? ' · ' + s.title : ''}` }))];
 
 importBtn.addEventListener('click', () => {
@@ -227,7 +249,7 @@ importBtn.addEventListener('click', () => {
 });
 
 promptBtn.addEventListener('click', async () => {
-  const out = await modal({
+  const pending = modal({
     title: 'Copy AI prompt',
     subtitle: 'Builds a prompt with the authoring contract and the live page-object API. Paste it into any AI tool, then use Import AI spec.',
     fields: [
@@ -239,20 +261,61 @@ promptBtn.addEventListener('click', async () => {
     ],
     submitLabel: 'Copy prompt',
   });
+  autofillFromStory(lastOverlay());
+  const out = await pending;
   if (!out) return;
-  const [guide, ctx] = await Promise.all([api('/authoring-guide'), api('/framework-context')]);
-  const prompt = `${guide.markdown}
-
-## Live framework API
-${JSON.stringify({ pages: ctx.pages.map((p) => ({ file: p.file, path: p.path, methods: p.methods, ui: p.uiLocators })), components: ctx.components.map((c) => ({ file: c.file, methods: c.methods })), fixtures: ctx.fixtures, matchers: ctx.matchers }, null, 1)}
-
-## Your task
-Write ONE spec file for story ${out.story.toUpperCase()}${out.epic ? ` (epic ${out.epic.toUpperCase()})` : ''}${out.sprint ? ` in sprint ${out.sprint}` : ''}.
-Tags on every test: '@${out.type}'${out.sprint ? `, '@sprint-${out.sprint}'` : ''}${out.epic ? `, '@epic-${out.epic.toUpperCase()}'` : ''}, '@story-${out.story.toUpperCase()}'.
-Acceptance criteria:
-${out.criteria}
-`;
+  const { prompt } = await api(`/ai/prompt?${new URLSearchParams({ story: out.story, sprint: out.sprint, epic: out.epic, type: out.type, criteria: out.criteria })}`);
   toast((await copyText(prompt)) ? `Prompt copied (${prompt.length.toLocaleString()} chars). Paste it into your AI tool.` : 'Clipboard blocked by the browser', 'success');
+});
+
+// ── Generate with a configured AI provider (Claude, Copilot, Gemini, Grok) ──
+generateBtn.addEventListener('click', async () => {
+  if (generateBtn.dataset.gated) return;
+  const providers = await api('/ai/providers').catch(() => []);
+  const ready = providers.filter((p) => p.ready);
+  if (!ready.length) {
+    return toast(`No AI provider is ready. An admin enables Claude, GitHub Copilot, Gemini or Grok under Environments & CI → Integrations and adds its API key under Secrets.\nYou can still use Copy AI prompt with any AI tool.`, 'error');
+  }
+  const def = ready.find((p) => p.isDefault) ?? ready[0];
+  const s = workItems.stories[0];
+  const pending = modal({
+    title: 'Generate a spec with AI',
+    subtitle: 'The provider gets the authoring contract and the live page-object API. The result is validated (guardrails, tsc, playwright --list); on errors it gets up to two repair turns. Nothing is saved unless it passes.',
+    fields: [
+      { name: 'provider', label: 'AI provider', type: 'select', value: def.id, options: ready.map((p) => ({ value: p.id, label: `${p.name} · ${p.model}` })) },
+      { name: 'story', label: 'Story key', value: s?.key ?? '', required: true, placeholder: 'CHK-101' },
+      { name: 'sprint', label: 'Sprint', value: s?.sprint?.replace('sprint-', '') ?? '', placeholder: '24' },
+      { name: 'epic', label: 'Epic key', value: s?.epic ?? '', placeholder: 'CHK-12' },
+      { name: 'type', label: 'Primary test type', type: 'select', value: 'regression', options: typeOptions },
+      { name: 'name', label: 'File name (kebab-case)', required: true, placeholder: 'promo-codes' },
+      { name: 'criteria', label: 'Acceptance criteria / scenario', type: 'textarea', rows: 6, required: true, placeholder: 'Given a cart with Pro Annual Plan, when SAVE20 is applied, then the total is $79.20…' },
+      { name: 'overwrite', label: 'Replace the file if it already exists', type: 'checkbox' },
+    ],
+    submitLabel: 'Generate & validate',
+    onSubmit: async (v, ui) => {
+      const submit = $('button[type="submit"]', ui.overlay);
+      submit.textContent = 'Generating… (can take a few minutes)';
+      try {
+        const r = await api('/ai/generate', { method: 'POST', body: v });
+        if (!r.ok) {
+          const errs = r.issues.filter((i) => i.level === 'error').map((i) => `• [${i.rule}]${i.line ? ` line ${i.line}` : ''} ${i.message}`).join('\n');
+          ui.setError(`${r.providerName} could not produce a valid spec after ${r.attempts.length} attempt(s). Nothing was saved.\n${errs}`);
+          return false;
+        }
+        return r;
+      } finally {
+        submit.textContent = 'Generate & validate';
+      }
+    },
+  });
+  autofillFromStory(lastOverlay());
+  const out = await pending;
+  if (!out) return;
+  const warn = out.issues.filter((i) => i.level === 'warning').length;
+  toast(`${out.providerName} wrote ${out.file} (${out.tests.length} test(s), ${out.attempts.length} attempt(s)${warn ? `, ${warn} warning(s)` : ''}).`, 'success');
+  await reload();
+  filter.value = `@story-${out.file.split('/')[2]}`;
+  renderTree();
 });
 
 // ── Story branches & pull requests (PR-only) ───────────────────────

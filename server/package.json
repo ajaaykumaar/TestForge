@@ -11,6 +11,7 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "croner": "^9.0.0",
     "express": "^4.21.2",
     "ws": "^8.18.0"

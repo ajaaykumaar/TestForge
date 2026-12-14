@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { Cron } from 'croner';
 import { config } from '../config';
-import { CHECK_ORDER, evaluateGates, normaliseAgent, PIPELINE_CHECKS, TEMPLATES, type AgentSpec, type PipelineCheck } from '../lib/agent-rules';
+import { BROWSERS, CHECK_ORDER, evaluateGates, SUITES, normaliseAgent, PIPELINE_CHECKS, TEMPLATES, type AgentSpec, type PipelineCheck } from '../lib/agent-rules';
 import { hub } from '../lib/hub';
 import { JsonStore } from '../lib/json-store';
 import { post, slackEscape, validWebhook } from './notify';
@@ -79,8 +79,8 @@ class AgentService {
 
   catalogue() {
     return {
-      suites: ['smoke', 'sanity', 'e2e', 'regression', 'api', 'visual', 'a11y', 'perf', 'crossbrowser', 'security'],
-      browsers: ['chromium', 'firefox', 'webkit', 'mobile-chrome', 'mobile-safari'],
+      suites: [...SUITES],
+      browsers: [...BROWSERS],
       checks: CHECK_ORDER.map((id) => ({ id, label: STEP_LABEL[id], description: PIPELINE_CHECKS[id] })),
       templates: TEMPLATES,
     };
