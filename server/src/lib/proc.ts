@@ -8,6 +8,11 @@ export function playwrightCli(): string {
   return path.join(path.dirname(pkg), 'cli.js');
 }
 
+/** playwright-bdd's CLI (its package exports hide dist/cli, so resolve from the main entry). */
+export function bddgenCli(): string {
+  return path.join(path.dirname(require.resolve('playwright-bdd', { paths: [FRAMEWORK_DIR] })), 'cli', 'index.js');
+}
+
 export function typescriptCli(): string {
   const pkg = require.resolve('typescript/package.json', { paths: [FRAMEWORK_DIR] });
   return path.join(path.dirname(pkg), 'bin', 'tsc');

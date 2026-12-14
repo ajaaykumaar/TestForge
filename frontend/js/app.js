@@ -24,7 +24,17 @@ async function boot() {
   shell();
   window.addEventListener('hashchange', route);
   listen('project', () => { renderNav(); route(); });
-  onSocket((m) => { if (['run:started', 'run:finished', 'run:begin'].includes(m.type)) refreshCounts(); });
+  // Run status changes arrive as global run:summary events; refresh the nav badges at most every 3s.
+  const seen = new Map();
+  let pending;
+  onSocket((m) => {
+    if (m.channel !== 'global' || m.event?.type !== 'run:summary') return;
+    const r = m.event.run;
+    if (seen.get(r.id) === r.status) return;
+    seen.set(r.id, r.status);
+    clearTimeout(pending);
+    pending = setTimeout(refreshCounts, 3000);
+  });
   refreshCounts();
   route();
 }
@@ -174,10 +184,13 @@ async function route() {
   const path = currentPath();
   const query = Object.fromEntries(new URLSearchParams(location.hash.split('?')[1] || ''));
   if (query.project && query.project !== state.project?.id) setProject(query.project);
-  const page = $('#page', root);
-  if (!page) return;
+  const old = $('#page', root);
+  if (!old) return;
   try { cleanup?.(); } catch { /* ignore */ }
   cleanup = null;
+  // A fresh element per navigation: pages attach delegated listeners to their root, and those must not outlive the page.
+  const page = old.cloneNode(false);
+  old.replaceWith(page);
   page.className = 'content';
   markActive();
   const m = match(path);

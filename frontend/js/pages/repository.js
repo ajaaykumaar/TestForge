@@ -67,6 +67,7 @@ export default async function repository(root, ctx) {
   };
   const load = async () => { data = await api(pp('/testcases')); drawChips(); drawTable(); };
   await load();
+  if (ctx.query.id) { const c = data.cases.find((x) => x.id === ctx.query.id); if (c) openCaseEditor(c, { onSaved: load }); }
 
   on(root, 'input', '[data-f=q]', debounce((e) => { f.q = e.target.value; drawTable(); }, 150));
   on(root, 'change', 'select[data-f]', (_e, el) => { f[el.dataset.f] = el.value; drawTable(); drawChips(); });

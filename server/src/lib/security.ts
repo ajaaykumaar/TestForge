@@ -264,6 +264,12 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   // Test case repository + AI generation: QA engineers.
   ['POST', /^\/api\/projects\/[\w-]+\/testcases(\/(bulk|generate|from-plan|import-feature|sync|preview-validate))?$/, 'run'],
   ['PATCH', /^\/api\/projects\/[\w-]+\/testcases\/[\w-]+$/, 'run'],
+  // Project execution, manual runs and delivery: QA engineers.
+  ['POST', /^\/api\/projects\/[\w-]+\/runs$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/manual-runs(\/mr_[a-f0-9]+\/close)?$/, 'run'],
+  ['PUT', /^\/api\/projects\/[\w-]+\/manual-runs\/mr_[a-f0-9]+\/results\/[\w-]+$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/manual-runs\/mr_[a-f0-9]+$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/delivery\/pr$/, 'run'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],

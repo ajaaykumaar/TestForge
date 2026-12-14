@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FRAMEWORK_DIR } from '../config';
 import { compileDefs, extractStepDefs, lintFeature, parseFeature, snippetFor, type GFeature, type Issue, type StepDef } from '../lib/gherkin';
-import { playwrightCli, runNode, typescriptCli } from '../lib/proc';
+import { bddgenCli, playwrightCli, runNode, typescriptCli } from '../lib/proc';
 import { isMobile, type Project } from './projects';
 
 const SEG_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
@@ -61,7 +61,9 @@ export const bdd = {
     if (text.length > 300_000) throw new Error('Feature file too large');
     const p = featurePath(pid, group, name);
     fs.mkdirSync(path.dirname(p.abs), { recursive: true });
-    fs.writeFileSync(p.abs, text.replace(/\r\n/g, '\n'));
+    const body = text.replace(/\r\n/g, '\n');
+    // Unchanged content keeps its mtime, so a sync does not invalidate the last validation.
+    if (!fs.existsSync(p.abs) || fs.readFileSync(p.abs, 'utf8') !== body) fs.writeFileSync(p.abs, body);
     return p;
   },
   deleteFile(pid: string, relPath: string, kind: 'features' | 'steps') { fs.rmSync(safeProjectFile(pid, relPath, kind), { force: true }); },
@@ -174,7 +176,7 @@ function serial<T>(pid: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 export const bddEnv = (p: Project) => ({ ...process.env, TF_BDD_PROJECT: p.id, TF_BDD_PLATFORM: isMobile(p) ? 'mobile' : 'web', BASE_URL: p.baseUrl || process.env.BASE_URL || '' });
-export function bddgenCli() { return path.join(path.dirname(require.resolve('playwright-bdd', { paths: [FRAMEWORK_DIR] })), 'cli', 'index.js'); }
+export { bddgenCli };
 
 /** Project-wide deep checks: step code (lint + TypeScript), generation (bddgen) and discovery (playwright --list). */
 export function deepValidate(p: Project): Promise<{ checks: Check[]; tests: { title: string; file: string; tags: string[] }[]; durationMs: number }> {

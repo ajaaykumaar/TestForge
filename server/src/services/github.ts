@@ -12,6 +12,8 @@ import { config } from '../config';
 import { integrations, secrets } from './settings';
 
 export const BRANCH_RE = /^test\/sprint-[a-z0-9.]+\/[A-Z][A-Z0-9]{1,9}-\d{1,6}\/[A-Z][A-Z0-9]{1,9}-\d{1,6}(-[a-z0-9-]{1,50})?$/;
+/** Project delivery branches: testforge/<project id>/<slug>. */
+export const PROJECT_BRANCH_RE = /^testforge\/[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,59}$/;
 const PROTECTED = [/^main$/, /^master$/, /^develop$/, /^release\//, /^hotfix\//, /^gh-pages$/];
 
 export class GitHubError extends Error {
@@ -24,6 +26,8 @@ export function githubSettings() {
     repo: s.repo || config.github.repo,
     baseBranch: s.baseBranch || config.github.baseBranch,
     specRoot: (s.specRoot || config.github.specRoot).replace(/^\/+|\/+$/g, ''),
+    /** Where TestForge projects (features + step definitions) live in the repository. */
+    projectsRoot: String(s.projectsRoot || 'framework/projects').replace(/^\/+|\/+$/g, ''),
     token: secrets.value('GITHUB_TOKEN'),
   };
 }
@@ -41,8 +45,8 @@ export function assertWritable(branch: string, baseBranch: string) {
   if (branch === baseBranch || PROTECTED.some((re) => re.test(branch))) {
     throw new GitHubError(`Refusing to write to protected branch "${branch}". Changes go through a pull request only.`, 403);
   }
-  if (!BRANCH_RE.test(branch)) {
-    throw new GitHubError(`Refusing to write to "${branch}": only story branches (test/<sprint>/<EPIC>/<STORY>-slug) are writable.`, 403);
+  if (!BRANCH_RE.test(branch) && !PROJECT_BRANCH_RE.test(branch)) {
+    throw new GitHubError(`Refusing to write to "${branch}": only story branches (test/<sprint>/<EPIC>/<STORY>-slug) and project branches (testforge/<project>/<slug>) are writable.`, 403);
   }
 }
 
@@ -119,11 +123,11 @@ class GitHubClient {
   }
 
   /** One commit containing all files, appended to the story branch (fast-forward only). */
-  async commitFiles(branch: string, files: { path: string; content: string }[], message: string) {
+  async commitFiles(branch: string, files: { path: string; content: string }[], message: string, root?: string) {
     const base = await this.baseBranch();
     assertWritable(branch, base);
     if (!files.length) throw new GitHubError('No files to commit');
-    const { specRoot } = this.s;
+    const specRoot = root ?? this.s.specRoot;
     for (const f of files) {
       if (!f.path.startsWith(specRoot + '/') || f.path.includes('..')) throw new GitHubError(`Refusing to write outside ${specRoot}/: ${f.path}`, 403);
     }

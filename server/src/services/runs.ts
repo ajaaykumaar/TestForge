@@ -11,7 +11,7 @@ import { BROWSER_PROJECTS, config, FRAMEWORK_DIR, RUNS_DIR, TYPE_TAGS } from '..
 import { hub } from '../lib/hub';
 import { planRetention, retentionFromEnv, type RetentionPolicy } from '../lib/retention';
 import { writeJsonAtomic } from '../lib/json-store';
-import { killTree, playwrightCli, spawnNode } from '../lib/proc';
+import { bddgenCli, killTree, playwrightCli, runNode, spawnNode } from '../lib/proc';
 import { environments, integrations, QUARANTINE_FILE, secrets } from './settings';
 
 const MARKER = '@@tf@@';
@@ -50,6 +50,12 @@ export interface RunRequest {
   app?: { buildId: string; targets: string[] };
   /** Exploratory-testing settings (passed to the explorer as TF_EXPLORE). Set via /api/explore only. */
   explore?: Record<string, unknown>;
+  /** Cucumber run of a TestForge project's features (playwright-bdd). Set by the server from the project route, never by clients. */
+  bdd?: { project: string; platform: 'web' | 'mobile' };
+  /** BDD: only these test cases (tags @<KEY>-TC-0001). */
+  tcIds?: string[];
+  /** BDD: skip scenarios still tagged @draft. */
+  approvedOnly?: boolean;
 }
 
 export type FinishListener = (run: RunRec) => void;
@@ -187,7 +193,9 @@ class RunManager {
       createdAt: Date.now(),
       request: { ...req, envId },
       env: { id: envRec?.id ?? 'adhoc', name: envRec?.name ?? 'Ad-hoc', baseURL, readOnly: envRec?.readOnly ?? false },
-      command: `BASE_URL=${baseURL} npx playwright test ${args.join(' ')}`,
+      command: req.bdd
+        ? `TF_BDD_PROJECT=${req.bdd.project} npx bddgen test -c playwright.bdd.config.ts && BASE_URL=${baseURL} npx playwright test ${args.join(' ')}`
+        : `BASE_URL=${baseURL} npx playwright test ${args.join(' ')}`,
       projects,
       workers,
       total: 0,
@@ -284,7 +292,9 @@ private spawn(run: RunRec) {
       TF_WEBHOOK_URL: slack?.enabled ? secrets.value('SLACK_WEBHOOK_URL') : '',
       FORCE_COLOR: '0',
       PW_TEST_HTML_REPORT_OPEN: 'never',
+      ...(req.bdd ? { TF_BDD_PROJECT: req.bdd.project, TF_BDD_PLATFORM: req.bdd.platform } : {}),
     };
+    if (req.bdd && !extraEnv.__generated) return this.generate(run, childEnv, extraEnv);
 
     run.status = 'running';
     run.startedAt = Date.now();
@@ -320,6 +330,27 @@ private spawn(run: RunRec) {
         : run.counts.flaky > 0 ? 'flaky' : 'passed';
       this.finish(run, status, code);
       this.pump();
+    });
+  }
+
+  /** BDD runs: feature files → Playwright specs (bddgen) before the test process starts. Undefined steps fail here, not mid-run. */
+  private generate(run: RunRec, childEnv: NodeJS.ProcessEnv, extraEnv: Record<string, string>) {
+    this.preparing.add(run.id);
+    run.status = 'running';
+    run.startedAt ??= Date.now();
+    this.pushLog(run, '$ bddgen test -c playwright.bdd.config.ts');
+    this.broadcastSummary(run);
+    runNode(bddgenCli(), ['test', '-c', 'playwright.bdd.config.ts'], { cwd: FRAMEWORK_DIR, env: childEnv, timeoutMs: 180_000 }).then((g) => {
+      this.preparing.delete(run.id);
+      if ((run.status as RunStatus) === 'aborted') { this.finish(run, 'aborted', null); this.pump(); return; }
+      if (g.code !== 0) {
+        for (const line of (g.stderr + g.stdout).split(/\r?\n/).filter((l) => l.trim()).slice(0, 60)) this.pushLog(run, line, 'stderr');
+        run.error = 'Feature generation failed (bddgen). Run the Test validator for details.';
+        this.finish(run, 'error', g.code);
+        this.pump();
+        return;
+      }
+      this.launch(run, { ...extraEnv, __generated: '1' });
     });
   }
 
@@ -471,16 +502,21 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function buildArgs(req: RunRequest, readOnly: boolean): { args: string[]; projects: string[] } {
   const args: string[] = [];
+  const bdd = !!req.bdd;
+  if (bdd) args.push('-c', 'playwright.bdd.config.ts');
   const files = (req.files ?? []).filter((f) => /^[\w./@-]+(:\d+)?$/.test(f) && !f.includes('..'));
   args.push(...files);
 
-  const tags = (req.types ?? []).map((t) => TYPE_TAGS[t]).filter(Boolean);
+  // BDD scenarios carry their test type as a plain @<type> tag.
+  const tags = (req.types ?? []).map((t) => TYPE_TAGS[t] ?? (bdd && /^[a-z0-9-]{2,30}$/.test(t) ? `@${t}` : '')).filter(Boolean);
   const parts: string[] = [];
   if (tags.length) parts.push(`(?=.*(${tags.map(escapeRe).join('|')})\\b)`);
+  const tcIds = (req.tcIds ?? []).filter((t) => /^[A-Z][A-Z0-9]*-TC-\d+$/i.test(t));
+  if (bdd && tcIds.length) parts.push(`(?=.*@(${tcIds.map(escapeRe).join('|')})\\b)`);
   if (req.grep) parts.push(`(?=.*${req.grep})`);
   if (parts.length) args.push('--grep', parts.join(''));
 
-  const inverts = [req.grepInvert, readOnly ? '@destructive' : ''].filter(Boolean);
+  const inverts = [req.grepInvert, readOnly ? '@destructive' : '', bdd && req.approvedOnly ? '@draft\\b' : ''].filter(Boolean);
   if (inverts.length) args.push('--grep-invert', inverts.join('|'));
 
   let projects: string[];
@@ -492,7 +528,7 @@ export function buildArgs(req: RunRequest, readOnly: boolean): { args: string[];
     for (const d of req.devices ?? []) if (/^[a-z0-9][a-z0-9-]{0,59}$/.test(d)) projects.push(`device-${d}`);
     for (const a of req.app?.targets ?? []) if (/^[a-z0-9][a-z0-9-]{0,99}$/.test(a)) projects.push(`app-${a}`);
     const apiSelected = (req.types ?? []).includes('api') || (!req.types?.length && files.some((f) => f.includes('.api.spec.')));
-    if (apiSelected || (!req.types?.length && !files.length)) projects.push('api');
+    if (!bdd && (apiSelected || (!req.types?.length && !files.length))) projects.push('api');
   }
   for (const p of projects) args.push(`--project=${p}`);
 

@@ -71,7 +71,7 @@ api.get('/meta', h(async () => {
 // ── Runs ──────────────────────────────────────────────────────────────
 api.post('/runs/start', h((req, res) => {
   // updateSnapshots is admin-only (/baselines/update); agentId is set by the agent service only.
-  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, explore: undefined, trigger: (req.body as RunRequest).trigger ?? 'Manual', actor: actor(res) });
+  const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, explore: undefined, bdd: undefined, projectId: undefined, trigger: (req.body as RunRequest).trigger ?? 'Manual', actor: actor(res) });
   res.status(202);
   return { id: run.id, status: run.status, command: run.command, statusUrl: `/api/runs/${run.id}/status`, ws: { path: '/ws', subscribe: { type: 'subscribe', runId: run.id } } };
 }));
@@ -193,7 +193,13 @@ api.post('/runs/:id/retest', h((req, res) => {
     : t.state === 'done' && t.outcome !== 'flaky' && t.outcome !== 'skipped' && t.status !== 'skipped' && t.status !== 'passed'));
   if (!picked.length) throw new Error(ids.length ? 'None of those tests are in this run' : 'This run has no failed tests to retest');
   if (picked.length > 200) throw new Error('Retest is limited to 200 tests; narrow the selection');
-  const run = runs.start({
+  // Cucumber runs: re-select by test-case tag (generated spec paths are not stable inputs).
+  const tcIds = src.request.bdd ? [...new Set(picked.flatMap((t) => t.tags.map((g) => /^@?([A-Z][A-Z0-9]*-TC-\d+)$/i.exec(g)?.[1]).filter((x): x is string => !!x)))] : [];
+  if (src.request.bdd && !tcIds.length) throw new Error('These scenarios have no test-case id tag to retest by');
+  const run = runs.start(src.request.bdd ? {
+    ...src.request, tcIds, types: [], grep: undefined, retries: 0, workers: Math.min(4, src.workers),
+    projects: [...new Set(picked.map((t) => t.project))], label: `Retest · ${src.label}`, trigger: `Retest of ${src.id}`, actor: actor(res),
+  } : {
     envId: src.env.id === 'adhoc' ? undefined : src.env.id, targetUrl: src.env.id === 'adhoc' ? src.env.baseURL : undefined,
     files: [...new Set(picked.map((t) => `${t.file.startsWith('tests/') ? t.file : 'tests/' + t.file}:${t.line}`))],
     projects: [...new Set(picked.map((t) => t.project))], workers: Math.min(4, src.workers), retries: 0,
