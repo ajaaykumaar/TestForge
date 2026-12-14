@@ -5,7 +5,7 @@
  * Claude goes through the official Anthropic SDK. GitHub Copilot (GitHub Models) and xAI Grok expose
  * OpenAI-compatible chat-completions endpoints; Gemini uses generateContent.
  */
-export type ProviderId = 'claude' | 'copilot' | 'gemini' | 'grok';
+export type ProviderId = 'claude' | 'copilot' | 'gemini' | 'grok' | 'openai' | 'azure-openai' | 'mistral' | 'openrouter' | 'ollama';
 export type Protocol = 'anthropic' | 'openai-chat' | 'gemini';
 
 export interface ProviderDef {
@@ -18,6 +18,10 @@ export interface ProviderDef {
   defaultModel: string;
   defaultEndpoint?: string;
   keyHelp: string;
+  /** No API key (local runtimes such as Ollama). */
+  keyless?: boolean;
+  /** How the key is sent: Authorization: Bearer (default) or an api-key header (Azure OpenAI). */
+  auth?: 'bearer' | 'api-key';
 }
 
 export const PROVIDERS: ProviderDef[] = [
@@ -41,17 +45,50 @@ export const PROVIDERS: ProviderDef[] = [
     secretKeys: ['XAI_API_KEY'], defaultModel: 'grok-4', defaultEndpoint: 'https://api.x.ai/v1/chat/completions',
     keyHelp: 'Secret XAI_API_KEY: a key from console.x.ai.',
   },
+  {
+    id: 'openai', integrationId: 'ai-openai', name: 'OpenAI', protocol: 'openai-chat',
+    secretKeys: ['OPENAI_API_KEY'], defaultModel: 'gpt-5', defaultEndpoint: 'https://api.openai.com/v1/chat/completions',
+    keyHelp: 'Secret OPENAI_API_KEY: a key from platform.openai.com → API keys.',
+  },
+  {
+    id: 'azure-openai', integrationId: 'ai-azure-openai', name: 'Azure OpenAI', protocol: 'openai-chat', auth: 'api-key',
+    secretKeys: ['AZURE_OPENAI_API_KEY'], defaultModel: 'gpt-4o', defaultEndpoint: 'https://YOUR-RESOURCE.openai.azure.com/openai/deployments/YOUR-DEPLOYMENT/chat/completions?api-version=2024-10-21',
+    keyHelp: 'Secret AZURE_OPENAI_API_KEY: a key of your Azure OpenAI resource. Set the endpoint to your deployment\'s chat/completions URL.',
+  },
+  {
+    id: 'mistral', integrationId: 'ai-mistral', name: 'Mistral AI', protocol: 'openai-chat',
+    secretKeys: ['MISTRAL_API_KEY'], defaultModel: 'mistral-large-latest', defaultEndpoint: 'https://api.mistral.ai/v1/chat/completions',
+    keyHelp: 'Secret MISTRAL_API_KEY: a key from console.mistral.ai.',
+  },
+  {
+    id: 'openrouter', integrationId: 'ai-openrouter', name: 'OpenRouter', protocol: 'openai-chat',
+    secretKeys: ['OPENROUTER_API_KEY'], defaultModel: 'openrouter/auto', defaultEndpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    keyHelp: 'Secret OPENROUTER_API_KEY: one key for hundreds of models (openrouter.ai → Keys). Set the model id, e.g. anthropic/claude-sonnet-4.5.',
+  },
+  {
+    id: 'ollama', integrationId: 'ai-ollama', name: 'Ollama (local models)', protocol: 'openai-chat', keyless: true,
+    secretKeys: [], defaultModel: 'llama3.1', defaultEndpoint: 'http://127.0.0.1:11434/v1/chat/completions',
+    keyHelp: 'No key needed. Run Ollama on this machine (ollama serve) and pull a model, e.g. ollama pull llama3.1. Nothing leaves your network.',
+  },
 ];
 
 export const providerById = (id: string) => PROVIDERS.find((p) => p.id === id);
 export const providerByIntegration = (id: string) => PROVIDERS.find((p) => p.integrationId === id);
 
-const ALLOWED_HOSTS = ['models.github.ai', 'models.inference.ai.azure.com', 'api.x.ai', 'generativelanguage.googleapis.com', 'api.anthropic.com'];
+const ALLOWED_HOSTS = ['models.github.ai', 'models.inference.ai.azure.com', 'api.x.ai', 'generativelanguage.googleapis.com', 'api.anthropic.com', 'api.openai.com', 'api.mistral.ai', 'openrouter.ai'];
+/** Per-tenant hosts (Azure OpenAI resources). */
+const ALLOWED_SUFFIXES = ['.openai.azure.com'];
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 /** Endpoints are admin-configurable; keep them on HTTPS and on the providers' own hosts so keys can't be sent elsewhere. */
-export function checkEndpoint(url: string, extraHosts: string[] = []) {
+export function checkEndpoint(url: string, extraHosts: string[] = [], opts: { allowLoopbackHttp?: boolean } = {}) {
   let u: URL;
   try { u = new URL(url); } catch { throw new Error(`Endpoint is not a URL: ${url}`); }
+  // Local runtimes (Ollama) may use plain http, but only on this machine.
+  if (opts.allowLoopbackHttp && LOOPBACK.has(u.hostname) && /^https?:$/.test(u.protocol)) return u.toString();
   if (u.protocol !== 'https:') throw new Error('Endpoint must use https://');
+  if (u.username || u.password) throw new Error('Endpoint must not contain credentials');
+  if (/^YOUR-/i.test(u.hostname) || u.pathname.includes('YOUR-DEPLOYMENT')) throw new Error('Replace YOUR-RESOURCE / YOUR-DEPLOYMENT in the endpoint with your Azure OpenAI resource and deployment');
+  if (ALLOWED_SUFFIXES.some((x) => u.hostname.endsWith(x) && /^[a-z0-9-]+\.openai\.azure\.com$/.test(u.hostname))) return u.toString();
   if (![...ALLOWED_HOSTS, ...extraHosts].includes(u.hostname)) throw new Error(`Endpoint host ${u.hostname} is not an allowed AI provider host (${ALLOWED_HOSTS.join(', ')}); add it to TF_AI_EXTRA_HOSTS to allow it`);
   return u.toString();
 }

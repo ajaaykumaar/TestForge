@@ -2,11 +2,29 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkEndpoint, extractCode, geminiBody, openAiChatBody, parseGemini, parseOpenAiChat, PROVIDERS, repairPrompt } from '../src/lib/ai-providers';
 import { requiredPermission } from '../src/lib/security';
+import { parseActions } from '../src/services/assistant';
 
-test('four providers, each with a key and a default model', () => {
-  assert.deepEqual(PROVIDERS.map((p) => p.id), ['claude', 'copilot', 'gemini', 'grok']);
+test('providers: hosted ones need a key, Ollama is keyless', () => {
+  assert.deepEqual(PROVIDERS.map((p) => p.id), ['claude', 'copilot', 'gemini', 'grok', 'openai', 'azure-openai', 'mistral', 'openrouter', 'ollama']);
   assert.equal(PROVIDERS[0].defaultModel, 'claude-opus-5-5');
-  for (const p of PROVIDERS) assert.ok(p.secretKeys.length && p.defaultModel && p.keyHelp);
+  for (const p of PROVIDERS) assert.ok(p.defaultModel && (p.keyless || (p.secretKeys.length && p.keyHelp)));
+});
+
+test('azure, loopback and placeholder endpoints', () => {
+  assert.doesNotThrow(() => checkEndpoint('https://acme.openai.azure.com/openai/deployments/gpt/chat/completions?api-version=2024-10-21'));
+  assert.throws(() => checkEndpoint('https://YOUR-RESOURCE.openai.azure.com/openai/x'));
+  assert.throws(() => checkEndpoint('http://127.0.0.1:11434/v1/chat/completions'), /https/);
+  assert.doesNotThrow(() => checkEndpoint('http://127.0.0.1:11434/v1/chat/completions', [], { allowLoopbackHttp: true }));
+  assert.throws(() => checkEndpoint('http://10.0.0.5:11434/v1', [], { allowLoopbackHttp: true }));
+  assert.throws(() => checkEndpoint('https://user:pw@api.openai.com/v1'));
+});
+
+test('assistant actions are parsed, validated and stripped from the text', () => {
+  const reply = 'Rerun it.\n```tf-action\n{"type":"run","tcIds":["ACME-TC-0001","nope; rm"],"label":"Rerun"}\n```\n```tf-action\n{"type":"navigate","path":"javascript:alert(1)"}\n```\n```tf-action\n{"type":"heal","runId":"run_abc123","testId":"t1"}\n```\n```tf-action\nnot json\n```';
+  const out = parseActions(reply);
+  assert.equal(out.text.trim(), 'Rerun it.');
+  assert.deepEqual(out.actions.map((a) => a.type), ['run', 'heal']);
+  assert.deepEqual((out.actions[0] as { tcIds: string[] }).tcIds, ['ACME-TC-0001']);
 });
 
 test('extractCode prefers the largest ts block and falls back to raw text', () => {

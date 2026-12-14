@@ -27,6 +27,7 @@ import { bddApi } from './api/bdd';
 import { tcApi } from './api/testcases';
 import { runApi } from './api/project-runs';
 import { qualityApi } from './api/quality';
+import { workspaceApi } from './api/workspace';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
@@ -199,6 +200,7 @@ app.use('/api/projects/:pid/bdd', bddApi);
 app.use('/api/projects/:pid', tcApi);
 app.use('/api/projects/:pid', runApi);
 app.use('/api/projects/:pid', qualityApi);
+app.use('/api/projects/:pid', workspaceApi);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {
   dotfiles: 'deny',

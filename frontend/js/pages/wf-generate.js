@@ -47,7 +47,7 @@ export default async function generate(root, ctx) {
     else if (tab === 'document') render(box, html`<div class="field"><label>Requirement document</label><select class="select" name="testPlanId"><option value="">Choose an analysed document…</option>${plans.map((d) => html`<option value="${d.id}" ${ctx.query.plan === d.id ? 'selected' : ''}>${d.doc} · ${d.requirements} reqs · ${fmtAgo(d.createdAt)}</option>`)}</select><span class="hint">Upload new PRD / BRD / FRD files on the <a href="#/documents">Documents</a> page.</span></div>
       <div class="field"><label>…or paste requirements</label><textarea class="textarea" name="text" rows="8" placeholder="As a shopper I can apply one promo code per order…"></textarea></div>
       ${ready.length ? '' : html`<label class="check"><input type="checkbox" name="manualOnly" checked disabled> Create manual cases (rules-based, no AI)</label>`}`);
-    else render(box, html`<div class="field"><label>Area / feature under test *</label><textarea class="textarea" name="text" rows="8" placeholder="Checkout: cart review, promo codes, shipping options, card payment with 3-D Secure, order confirmation email."></textarea><span class="hint">Pick Smoke, Sanity or Regression below to control depth.</span></div>`);
+    else render(box, html`<div class="field"><label>Area / feature under test *</label><textarea class="textarea" name="text" rows="8" placeholder="Checkout: cart review, promo codes, shipping options, card payment with 3-D Secure, order confirmation email.">${ctx.query.text ?? ''}</textarea><span class="hint">Pick Smoke, Sanity or Regression below to control depth.</span></div>`);
   };
   drawSource();
   on(root, 'click', '[data-tab]', (_e, b) => { tab = b.dataset.tab; drawSource(); });

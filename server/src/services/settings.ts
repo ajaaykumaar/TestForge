@@ -192,6 +192,11 @@ const defaultIntegrations = (): Integration[] => [
     { id: 'ai-copilot', name: 'GitHub Copilot (GitHub Models)', description: 'Generate specs with GitHub Models (secret GITHUB_MODELS_TOKEN)', kind: 'ai', enabled: false, settings: { model: 'openai/gpt-4.1', endpoint: '', isDefault: 'false' } },
     { id: 'ai-gemini', name: 'Google Gemini', description: 'Generate specs with Gemini (secret GEMINI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'gemini-2.5-pro', endpoint: '', isDefault: 'false' } },
     { id: 'ai-grok', name: 'xAI Grok', description: 'Generate specs with Grok (secret XAI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'grok-4', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-openai', name: 'OpenAI', description: 'GPT models (secret OPENAI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'gpt-5', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-azure-openai', name: 'Azure OpenAI', description: 'Your Azure OpenAI deployment (secret AZURE_OPENAI_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'gpt-4o', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-mistral', name: 'Mistral AI', description: 'Mistral models (secret MISTRAL_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'mistral-large-latest', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-openrouter', name: 'OpenRouter', description: 'Hundreds of models behind one key (secret OPENROUTER_API_KEY)', kind: 'ai', enabled: false, settings: { model: 'openrouter/auto', endpoint: '', isDefault: 'false' } },
+    { id: 'ai-ollama', name: 'Ollama (local)', description: 'Local models, no key, nothing leaves the machine', kind: 'ai', enabled: false, settings: { model: 'llama3.1', endpoint: '', isDefault: 'false' } },
 ];
 
 const integrationStore = new JsonStore<{ integrations: Integration[] }>('integrations.json', () => ({ integrations: defaultIntegrations() }));

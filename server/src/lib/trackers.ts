@@ -16,6 +16,8 @@ export interface TrackerItem {
   sprint?: string;      // raw sprint / milestone name
   description?: string; // plain text
   criteria?: string;    // acceptance criteria (plain text) when found
+  assignee?: string;    // display name (Jira) / login (GitHub)
+  assigneeId?: string;  // Jira accountId (Cloud) or name (Data Center); GitHub login
 }
 
 export const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{1,9}$/;
@@ -123,10 +125,12 @@ export function jiraItem(raw: JiraRaw, base: string, opts: { sprintField?: strin
     sprint: opts.sprintField ? jiraSprint(f[opts.sprintField]) : undefined,
     description: description.slice(0, 8000),
     criteria,
+    assignee: f.assignee?.displayName ?? undefined,
+    assigneeId: f.assignee?.accountId ?? f.assignee?.name ?? undefined,
   };
 }
 
-interface GhIssueRaw { number: number; title: string; body?: string | null; state: string; html_url: string; labels?: ({ name?: string } | string)[]; milestone?: { title?: string } | null; pull_request?: unknown }
+interface GhIssueRaw { number: number; title: string; body?: string | null; state: string; html_url: string; assignee?: { login?: string } | null; labels?: ({ name?: string } | string)[]; milestone?: { title?: string } | null; pull_request?: unknown }
 
 export const labelNames = (i: GhIssueRaw) => (i.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name ?? '')).filter(Boolean);
 
@@ -142,6 +146,8 @@ export function githubItem(raw: GhIssueRaw, prefix: string, type: 'epic' | 'stor
     sprint: raw.milestone?.title,
     description: description.slice(0, 8000),
     criteria: extractCriteria(description),
+    assignee: raw.assignee?.login ?? undefined,
+    assigneeId: raw.assignee?.login ?? undefined,
   };
 }
 

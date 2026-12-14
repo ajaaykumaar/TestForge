@@ -5,6 +5,7 @@
  * Credentials come only from the secrets vault and are sent only to the configured tracker host
  * (Jira: *.atlassian.net or TF_TRACKER_EXTRA_HOSTS; GitHub: the configured GitHub API URL).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { config } from '../config';
 import {
   checkJiraUrl, FIELD_RE, markdownToAdf, githubBugBody, githubEpicRef, githubItem, ISSUE_KEY_RE, jiraBugBody, jiraItem, labelNames,
@@ -19,6 +20,12 @@ import { workItems } from './workitems';
 
 const EXTRA_HOSTS = () => process.env.TF_TRACKER_EXTRA_HOSTS ?? '';
 
+/** Per-project board (Jira project key / GitHub repository) for calls made on behalf of a TestForge project. */
+const scope = new AsyncLocalStorage<{ projectKey?: string; repo?: string }>();
+export function withTrackerScope<T>(board: { projectKey?: string; repo?: string } | undefined, fn: () => Promise<T>): Promise<T> {
+  return scope.run({ projectKey: board?.projectKey || undefined, repo: board?.repo || undefined }, fn);
+}
+
 export class TrackerError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
@@ -28,7 +35,7 @@ function jiraCfg() {
   const s = integrations.get('jira')?.settings ?? {};
   return {
     enabled: !!integrations.get('jira')?.enabled,
-    baseUrl: s.baseUrl ?? '', project: s.project ?? '', email: s.email ?? '',
+    baseUrl: s.baseUrl ?? '', project: scope.getStore()?.projectKey || (s.project ?? ''), email: s.email ?? '',
     deployment: (s.deployment === 'datacenter' ? 'datacenter' : 'cloud') as 'cloud' | 'datacenter',
     storyTypes: (s.storyTypes || 'Story').split(',').map((t) => t.trim()).filter(Boolean),
     bugType: s.bugType || 'Bug', sprintField: s.sprintField ?? '', criteriaField: s.criteriaField ?? '',
@@ -40,7 +47,7 @@ function ghCfg() {
   const s = integrations.get('github-issues')?.settings ?? {};
   return {
     enabled: !!integrations.get('github-issues')?.enabled,
-    repo: s.repo || githubSettings().repo,
+    repo: scope.getStore()?.repo || s.repo || githubSettings().repo,
     epicLabel: s.epicLabel || 'epic', storyLabel: s.storyLabel || 'story',
     keyPrefix: (s.keyPrefix || 'GH').toUpperCase(),
     bugLabels: (s.bugLabels || 'bug,testforge').split(',').map((l) => l.trim()).filter(Boolean),
@@ -108,7 +115,7 @@ export function configureTracker(id: string, input: Record<string, unknown>) {
 function ready(id: string) {
   if (!TRACKER_IDS.includes(id as TrackerId)) throw new TrackerError(`Unknown tracker ${id}`, 404);
   const p = problems(id as TrackerId);
-  if (p.length) throw new TrackerError(`${integrations.get(id)!.name} is not ready: ${p.join('; ')}. An admin configures it under Environments & CI → Integrations.`);
+  if (p.length) throw new TrackerError(`${integrations.get(id)!.name} is not ready: ${p.join('; ')}. An admin configures it under Settings › Jira & GitHub.`);
   return id as TrackerId;
 }
 
@@ -147,27 +154,46 @@ async function gh<T>(method: string, route: string, body?: unknown): Promise<T> 
 
 const jiraApi = () => (jiraCfg().deployment === 'cloud' ? '3' : '2') as '2' | '3';
 
-async function jiraSearch(jql: string, fields: string[], max = 100): Promise<{ key: string; fields: Record<string, unknown> }[]> {
+async function jiraSearch(jql: string, fields: string[], max = 2000): Promise<{ key: string; fields: Record<string, unknown> }[]> {
   const v = jiraApi();
-  // Cloud: the enhanced /search/jql endpoint (the old /search is retired); Data Center: /search.
+  // Cloud: the enhanced /search/jql endpoint (token paging; the old /search is retired); Data Center: /search (startAt paging).
   const route = v === '3' ? '/rest/api/3/search/jql' : '/rest/api/2/search';
-  const out = await jira<{ issues: { key: string; fields: Record<string, unknown> }[] }>('POST', route, { jql, fields, maxResults: max });
-  return out.issues ?? [];
+  const all: { key: string; fields: Record<string, unknown> }[] = [];
+  let nextPageToken: string | undefined;
+  for (let page = 0; page < 40 && all.length < max; page++) {
+    const body = v === '3' ? { jql, fields, maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) } : { jql, fields, maxResults: 100, startAt: all.length };
+    const out = await jira<{ issues: { key: string; fields: Record<string, unknown> }[]; nextPageToken?: string; isLast?: boolean; total?: number }>('POST', route, body);
+    all.push(...(out.issues ?? []));
+    if (v === '3') { if (out.isLast !== false || !out.nextPageToken) break; nextPageToken = out.nextPageToken; }
+    else if (!out.issues?.length || all.length >= (out.total ?? 0)) break;
+  }
+  return all.slice(0, max);
+}
+
+/** GitHub list endpoints, all pages (100 per page, capped). */
+async function ghAll<T>(route: string, maxPages = 20): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const items = await gh<T[]>('GET', `${route}${route.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
+    out.push(...items);
+    if (items.length < 100) break;
+  }
+  return out;
 }
 
 const jqlString = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`;
 
 // ── Epics & stories ─────────────────────────────────────────────────
-export async function listEpics(id: string): Promise<TrackerItem[]> {
+export async function listEpics(id: string, opts: { includeDone?: boolean } = {}): Promise<TrackerItem[]> {
   const t = ready(id);
   if (t === 'jira') {
     const c = jiraCfg();
     const base = checkJiraUrl(c.baseUrl, EXTRA_HOSTS());
-    const issues = await jiraSearch(`project = ${jqlString(c.project)} AND issuetype = Epic AND statusCategory != Done ORDER BY updated DESC`, ['summary', 'status', 'issuetype', 'description']);
+    const issues = await jiraSearch(`project = ${jqlString(c.project)} AND issuetype = Epic${opts.includeDone ? '' : ' AND statusCategory != Done'} ORDER BY updated DESC`, ['summary', 'status', 'issuetype', 'description', 'assignee']);
     return issues.map((i) => jiraItem(i, base));
   }
   const c = ghCfg();
-  const issues = await gh<any[]>('GET', `/issues?state=open&per_page=100&labels=${encodeURIComponent(c.epicLabel)}`);
+  const issues = await ghAll<any>(`/issues?state=${opts.includeDone ? 'all' : 'open'}&labels=${encodeURIComponent(c.epicLabel)}`);
   return issues.filter((i) => !i.pull_request).map((i) => githubItem(i, c.keyPrefix, 'epic'));
 }
 
@@ -179,7 +205,7 @@ export async function listStories(id: string, epicKey: string): Promise<TrackerI
     const c = jiraCfg();
     const base = checkJiraUrl(c.baseUrl, EXTRA_HOSTS());
     const types = c.storyTypes.map(jqlString).join(', ');
-    const fields = ['summary', 'status', 'issuetype', 'description', 'parent', ...(c.sprintField ? [c.sprintField] : []), ...(c.criteriaField ? [c.criteriaField] : [])];
+    const fields = ['summary', 'status', 'issuetype', 'description', 'parent', 'assignee', ...(c.sprintField ? [c.sprintField] : []), ...(c.criteriaField ? [c.criteriaField] : [])];
     const issues = await jiraSearch(`parent = ${jqlString(epic)} AND issuetype in (${types}) ORDER BY rank ASC`, fields);
     return issues.map((i) => ({ ...jiraItem(i, base, { sprintField: c.sprintField, criteriaField: c.criteriaField }), epic }));
   }
@@ -188,8 +214,8 @@ export async function listStories(id: string, epicKey: string): Promise<TrackerI
   if (prefix !== c.keyPrefix) throw new TrackerError(`GitHub epic keys use the prefix ${c.keyPrefix}-`);
   const n = Number(num);
   // Sub-issues of the epic issue, plus story-labelled issues that point at it ("epic:12" label or "Epic: #12").
-  const subs = await gh<any[]>('GET', `/issues/${n}/sub_issues?per_page=100`).catch(() => [] as any[]);
-  const labelled = await gh<any[]>('GET', `/issues?state=open&per_page=100&labels=${encodeURIComponent(c.storyLabel)}`);
+  const subs = await ghAll<any>(`/issues/${n}/sub_issues`, 5).catch(() => [] as any[]);
+  const labelled = await ghAll<any>(`/issues?state=open&labels=${encodeURIComponent(c.storyLabel)}`);
   const byNumber = new Map<number, any>();
   for (const i of subs) if (!i.pull_request) byNumber.set(i.number, i);
   for (const i of labelled) if (!i.pull_request && githubEpicRef(i) === n) byNumber.set(i.number, i);
@@ -202,13 +228,31 @@ export async function listStories(id: string, epicKey: string): Promise<TrackerI
  * Registers the chosen stories (fetched again from the tracker, never trusted from the client) in the
  * Sprint → Epic → Story registry. Branches are created on GitHub only when createBranches is set.
  */
-export async function importStories(id: string, input: { epic: string; stories?: string[]; sprint?: string; createBranches?: boolean }) {
+export async function importStories(id: string, input: { epic: string; stories?: string[]; sprint?: string; createBranches?: boolean; project?: string }) {
   const all = await listStories(id, String(input.epic ?? ''));
   const wanted = input.stories?.length ? new Set(input.stories.map((s) => String(s).toUpperCase())) : null;
   const chosen = all.filter((s) => !wanted || wanted.has(s.key));
   if (!chosen.length) throw new TrackerError('No matching stories to import');
   const sprintOverride = input.sprint ? String(input.sprint).slice(0, 40) : undefined;
-  return workItems.importStories(chosen.map((s) => ({ ...s, sprint: sprintOverride ?? s.sprint })), { tracker: id as TrackerId, createBranches: !!input.createBranches });
+  return workItems.importStories(chosen.map((s) => ({ ...s, sprint: sprintOverride ?? s.sprint })), { tracker: id as TrackerId, createBranches: !!input.createBranches, project: input.project });
+}
+
+/** Imports every epic's stories in one go (all pages). Done epics only when asked. */
+export async function importAll(id: string, input: { project?: string; includeDone?: boolean; createBranches?: boolean }) {
+  const epics = await listEpics(id, { includeDone: input.includeDone });
+  const perEpic: { epic: string; title: string; stories: number; error?: string }[] = [];
+  let imported = 0;
+  for (const e of epics) {
+    try {
+      const stories = await listStories(id, e.key);
+      if (stories.length) {
+        const r = await workItems.importStories(stories, { tracker: id as TrackerId, createBranches: !!input.createBranches, project: input.project });
+        imported += r.imported;
+      }
+      perEpic.push({ epic: e.key, title: e.title, stories: stories.length });
+    } catch (err) { perEpic.push({ epic: e.key, title: e.title, stories: 0, error: (err as Error).message }); }
+  }
+  return { epics: epics.length, imported, perEpic };
 }
 
 // ── Bugs from exploratory findings ──────────────────────────────────

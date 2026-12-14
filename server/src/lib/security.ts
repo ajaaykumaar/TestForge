@@ -277,6 +277,9 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['POST', /^\/api\/projects\/[\w-]+\/healing\/(analyse|heal-\d+\/(apply|reject|revert))$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/tickets\/[\w-]+\/(sync|transition)$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/testcases\/[\w-]+\/quarantine$/, 'run'],
+  // Backlog import: QA engineers. The assistant only answers (its actions call the normal endpoints): any signed-in user.
+  ['POST', /^\/api\/projects\/[\w-]+\/backlog\/import$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/assistant$/, 'view'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],

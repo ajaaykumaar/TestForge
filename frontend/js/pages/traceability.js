@@ -11,12 +11,12 @@ const RES = (r) => (r === 'passed' || r === 'pass' ? ['check_circle', 'ok'] : r 
 export default async function traceability(root, ctx) {
   ctx.fill();
   let tab = ctx.query.tab || 'matrix';
-  let q = '';
+  let q = (ctx.query.q ?? '').toLowerCase();
   let onlyGaps = false;
 
   render(root, html`${ctx.head('Traceability', 'From each story and requirement to its test cases, their latest results and open defects.')}
     <section class="card grow"><div class="row" style="padding:0 8px;border-bottom:1px solid var(--outline-variant)"><div class="tabs grow" role="tablist" style="border:0">${[['matrix', 'Coverage matrix', 'account_tree'], ['signoff', 'Story sign-off', 'task_alt']].map(([v, l, ic]) => html`<button role="tab" data-tab="${v}" aria-selected="${v === tab}">${icon(ic, 'sm')}${l}</button>`)}</div>
-      <label class="check" data-gaps-wrap style="margin-right:12px"><input type="checkbox" data-gaps> Only gaps</label><div class="input-icon" style="width:260px;margin-right:8px">${icon('search', 'sm')}<input class="input" placeholder="Filter" data-q></div></div>
+      <label class="check" data-gaps-wrap style="margin-right:12px"><input type="checkbox" data-gaps> Only gaps</label><div class="input-icon" style="width:260px;margin-right:8px">${icon('search', 'sm')}<input class="input" placeholder="Filter" data-q value="${q}"></div></div>
       <div class="row gap-md" data-sum style="padding:10px 16px;border-bottom:1px solid var(--outline-variant)"></div>
       <div class="card-body flush scroll grow" data-body></div></section>`);
 

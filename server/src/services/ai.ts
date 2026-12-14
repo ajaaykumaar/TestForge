@@ -24,7 +24,7 @@ function settingsOf(p: ProviderDef) {
   const i = integrations.get(p.integrationId);
   const model = i?.settings?.model?.trim() || p.defaultModel;
   const endpoint = i?.settings?.endpoint?.trim() || p.defaultEndpoint;
-  const secretKey = p.secretKeys.find((k) => !!secrets.value(k));
+  const secretKey = p.keyless ? '(none)' : p.secretKeys.find((k) => !!secrets.value(k));
   return { enabled: !!i?.enabled, isDefault: i?.settings?.isDefault === 'true', model, endpoint, secretKey };
 }
 
@@ -33,7 +33,7 @@ export function listProviders() {
     const s = settingsOf(p);
     return {
       id: p.id, name: p.name, integrationId: p.integrationId, enabled: s.enabled, isDefault: s.isDefault, model: s.model,
-      endpoint: p.protocol === 'anthropic' ? undefined : s.endpoint, keyConfigured: !!s.secretKey, secretKey: s.secretKey ?? p.secretKeys[0],
+      endpoint: p.protocol === 'anthropic' ? undefined : s.endpoint, keyConfigured: !!s.secretKey, secretKey: p.keyless ? undefined : s.secretKey ?? p.secretKeys[0], keyless: !!p.keyless,
       keyHelp: p.keyHelp, ready: s.enabled && !!s.secretKey,
     };
   });
@@ -51,7 +51,7 @@ export function configureProvider(id: string, patch: { enabled?: boolean; model?
   }
   if (patch.endpoint !== undefined && p.protocol !== 'anthropic') {
     const e = String(patch.endpoint).trim();
-    settings.endpoint = e ? checkEndpoint(e, extraHosts()) : '';
+    settings.endpoint = e ? checkEndpoint(e, extraHosts(), { allowLoopbackHttp: !!p.keyless }) : '';
   }
   if (patch.isDefault) {
     for (const other of PROVIDERS) if (other.id !== id) integrations.update(other.integrationId, { settings: { isDefault: 'false' } });
@@ -64,8 +64,8 @@ export function configureProvider(id: string, patch: { enabled?: boolean; model?
 function resolve(id?: string) {
   const list = listProviders();
   const pick = id ? list.find((p) => p.id === id) : list.find((p) => p.ready && p.isDefault) ?? list.find((p) => p.ready);
-  if (!pick) throw new Error(id ? `Unknown AI provider "${id}"` : 'No AI provider is ready. An admin enables one under Environments & CI → Integrations and adds its API key under Secrets.');
-  if (!pick.enabled) throw new Error(`${pick.name} is disabled. An admin can enable it under Environments & CI → Integrations.`);
+  if (!pick) throw new Error(id ? `Unknown AI provider "${id}"` : 'No AI provider is ready. An admin enables one and adds its key under Settings › AI accounts.');
+  if (!pick.enabled) throw new Error(`${pick.name} is disabled. An admin can enable it under Settings › AI accounts.`);
   if (!pick.keyConfigured) throw new Error(`${pick.name} has no API key. Add secret ${pick.secretKey} under Secrets.`);
   return providerById(pick.id)!;
 }
@@ -120,15 +120,16 @@ async function httpJson(url: string, headers: Record<string, string>, body: unkn
 
 async function complete(p: ProviderDef, context: string, turns: ChatTurn[], system = SYSTEM_PROMPT): Promise<Completion> {
   const s = settingsOf(p);
-  const key = secrets.value(s.secretKey!);
+  const key = p.keyless ? '' : secrets.value(s.secretKey!);
   if (p.protocol === 'anthropic') return callClaude(s.model, key, context, turns, system);
   const withContext = turns.map((t, i) => (i === 0 && context ? { ...t, content: `${context}\n${t.content}` } : t));
-  const endpoint = checkEndpoint(s.endpoint!, extraHosts());
+  const endpoint = checkEndpoint(s.endpoint!, extraHosts(), { allowLoopbackHttp: !!p.keyless });
   if (p.protocol === 'gemini') {
     const url = `${endpoint.replace(/\/+$/, '')}/models/${encodeURIComponent(s.model)}:generateContent`;
     return parseGemini(await httpJson(url, { 'x-goog-api-key': key }, geminiBody(system, withContext, MAX_TOKENS), p.name), s.model);
   }
-  const headers: Record<string, string> = { authorization: `Bearer ${key}` };
+  const headers: Record<string, string> = p.keyless ? {} : p.auth === 'api-key' ? { 'api-key': key } : { authorization: `Bearer ${key}` };
+  if (p.id === 'openrouter') { headers['http-referer'] = 'https://testforge.local'; headers['x-title'] = 'TestForge QA'; }
   if (p.id === 'copilot') { headers.accept = 'application/vnd.github+json'; headers['x-github-api-version'] = '2022-11-28'; }
   return parseOpenAiChat(await httpJson(endpoint, headers, openAiChatBody(s.model, system, withContext, MAX_TOKENS), p.name), s.model);
 }
@@ -175,4 +176,11 @@ export async function generateSpec(input: GenerateInput, actor: string) {
     turns.push({ role: 'assistant', content: out.text }, { role: 'user', content: repairPrompt(last.issues) });
   }
   return { provider: p.id, providerName: p.name, actor, attempts: log, ...last!, source: last!.ok ? undefined : code };
+}
+
+/** Multi-turn chat with a caller-supplied system prompt (the in-app assistant). */
+export async function chatWith(providerId: string | undefined, system: string, turns: ChatTurn[]) {
+  const p = resolve(providerId);
+  const out = await complete(p, '', turns, system);
+  return { ...out, provider: p.id, providerName: p.name };
 }

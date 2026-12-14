@@ -20,6 +20,10 @@ export interface Story {
   source?: { tracker: TrackerId; url: string; status?: string; importedAt: string };
   description?: string; criteria?: string;
   prRaisedAt?: string;
+  /** TestForge project the story was imported into. */
+  project?: string;
+  /** Tracker assignee (display name) and its id for write-back. */
+  assignee?: string; assigneeId?: string;
 }
 
 const store = new JsonStore<{ stories: Story[] }>('workitems.json', () => ({ stories: [] }));
@@ -72,7 +76,7 @@ export const workItems = {
   },
 
   /** Upserts stories imported from a tracker. Branches are only created on GitHub when asked (and configured). */
-  async importStories(items: TrackerItem[], opts: { tracker: TrackerId; createBranches: boolean }) {
+  async importStories(items: TrackerItem[], opts: { tracker: TrackerId; createBranches: boolean; project?: string }) {
     const gh = githubSettings();
     const now = new Date().toISOString();
     const out: { key: string; branch: string; created: boolean; remoteBranch: boolean; error?: string }[] = [];
@@ -89,13 +93,13 @@ export const workItems = {
         const existing = d.stories.find((s) => s.key === it.key);
         const source = { tracker: opts.tracker, url: it.url, status: it.status, importedAt: now };
         if (existing) {
-          Object.assign(existing, { title: it.title, epic: it.epic!, description: it.description, criteria: it.criteria, source, updatedAt: now });
+          Object.assign(existing, { title: it.title, epic: it.epic!, description: it.description, criteria: it.criteria, source, updatedAt: now, assignee: it.assignee, assigneeId: it.assigneeId, ...(opts.project ? { project: opts.project } : {}) });
           // Keep an existing branch (and its PR); only fill in a branch for stories that never had one pushed.
           if (!existing.remoteBranch && !existing.pr) { existing.branch = branch; existing.sprint = branch.split('/')[1]; }
           existing.remoteBranch ||= remoteBranch;
         } else {
           created = true;
-          d.stories.push({ key: it.key, epic: it.epic!, sprint: branch.split('/')[1], title: it.title, branch, remoteBranch, source, description: it.description, criteria: it.criteria, createdAt: now, updatedAt: now });
+          d.stories.push({ key: it.key, epic: it.epic!, sprint: branch.split('/')[1], title: it.title, branch, remoteBranch, source, description: it.description, criteria: it.criteria, createdAt: now, updatedAt: now, project: opts.project, assignee: it.assignee, assigneeId: it.assigneeId });
         }
       });
       out.push({ key: it.key, branch: workItems.get(it.key)!.branch, created, remoteBranch, error });
