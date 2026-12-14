@@ -46,14 +46,20 @@ const summary = (s: SecurityScan) => {
 };
 const broadcast = (s: SecurityScan) => hub.global({ type: 'security:scan', scan: summary(s) }, s.projectId);
 
+const finishListeners = new Set<(x: SecurityScan) => void>();
+const TERMINAL = new Set(['passed', 'failed', 'error', 'aborted']);
 function save(id: string, fn: (s: SecurityScan) => void) {
   let out!: SecurityScan;
-  store.update((d) => { const s = d.scans.find((x) => x.id === id); if (s) { fn(s); out = s; } });
+  let was = '';
+  store.update((d) => { const s = d.scans.find((x) => x.id === id); if (s) { was = s.status; fn(s); out = s; } });
   if (out) broadcast(out);
+  if (out && !TERMINAL.has(was) && TERMINAL.has(out.status)) for (const l of finishListeners) { try { l(out); } catch (e) { console.warn(`[security] ${(e as Error).message}`); } }
   return out;
 }
 
 export const security = {
+  /** Called once when a scan reaches a terminal state. */
+  onFinish(fn: (x: SecurityScan) => void) { finishListeners.add(fn); return () => finishListeners.delete(fn); },
   list(pid: string, limit = 50) { return store.get().scans.filter((s) => s.projectId === pid).slice(0, limit).map(summary); },
   get(pid: string, id: string) {
     const s = store.get().scans.find((x) => x.projectId === pid && x.id === id);

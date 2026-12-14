@@ -13,6 +13,7 @@ import { planRetention, retentionFromEnv, type RetentionPolicy } from '../lib/re
 import { writeJsonAtomic } from '../lib/json-store';
 import { bddgenCli, killTree, playwrightCli, runNode, spawnNode } from '../lib/proc';
 import { environments, integrations, QUARANTINE_FILE, secrets } from './settings';
+import { testData } from './testdata';
 
 const MARKER = '@@tf@@';
 export const BASELINES_DIR = path.join(FRAMEWORK_DIR, 'baselines');
@@ -44,6 +45,8 @@ export interface RunRequest {
   actor?: string;
   /** Set by the QA-agent service for runs it starts. Never taken from clients. */
   agentId?: string;
+  /** Set for runs started from a test cycle; their results feed the cycle. Never taken from clients. */
+  cycleId?: string;
   /** Device Lab: emulated devices for web tests (ids from /api/devices); each becomes a device-<id> project. */
   devices?: string[];
   /** Native app run: an app build on Device Lab targets (Appium); each target becomes an app-<id> project. */
@@ -294,7 +297,7 @@ private spawn(run: RunRec) {
       TF_WEBHOOK_URL: slack?.enabled ? secrets.value('SLACK_WEBHOOK_URL') : '',
       FORCE_COLOR: '0',
       PW_TEST_HTML_REPORT_OPEN: 'never',
-      ...(req.bdd ? { TF_BDD_PROJECT: req.bdd.project, TF_BDD_PLATFORM: req.bdd.platform } : {}),
+      ...(req.bdd ? { TF_BDD_PROJECT: req.bdd.project, TF_BDD_PLATFORM: req.bdd.platform, TF_TEST_DATA_FILE: testData.writeRunFile(req.bdd.project, run.env.id, run.id) } : {}),
     };
     if (req.bdd && !extraEnv.__generated) return this.generate(run, childEnv, extraEnv);
 
@@ -357,6 +360,7 @@ private spawn(run: RunRec) {
   }
 
   private finish(run: RunRec, status: RunStatus, code: number | null) {
+    testData.removeRunFile(run.id);
     run.status = status;
     run.exitCode = code;
     run.finishedAt = Date.now();

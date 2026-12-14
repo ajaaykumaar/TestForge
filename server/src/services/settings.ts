@@ -165,7 +165,7 @@ export const quarantine = {
 
 // ─── Integrations (CI gates, schedules, webhooks, GitHub) ────────────
 export interface Integration {
-  id: string; name: string; description: string; kind: 'ci' | 'schedule' | 'webhook' | 'github' | 'ai' | 'tracker' | 'chat' | 'devices';
+  id: string; name: string; description: string; kind: 'ci' | 'schedule' | 'webhook' | 'github' | 'ai' | 'tracker' | 'chat' | 'devices' | 'email';
   enabled: boolean; cron?: string; preset?: Record<string, unknown>; settings?: Record<string, string>;
 }
 
@@ -184,6 +184,8 @@ const defaultIntegrations = (): Integration[] => [
       settings: { events: 'pr,bug,run,digest,device', runs: 'failed', digests: 'daily,weekly,monthly', digestHour: '9', timezone: 'UTC' } },
     { id: 'teams', name: 'Microsoft Teams', description: 'PRs, bugs, run status and daily/weekly/monthly QA reports (secret TEAMS_WEBHOOK_URL)', kind: 'chat', enabled: false,
       settings: { events: 'pr,bug,run,digest,device', runs: 'failed', digests: 'daily,weekly,monthly', digestHour: '9', timezone: 'UTC' } },
+    { id: 'email', name: 'Email (SMTP)', description: 'Email notifications to users who ask for them in Settings › Notifications (secret SMTP_PASSWORD)', kind: 'email', enabled: false,
+      settings: { host: '', port: '587', security: 'starttls', username: '', from: '' } },
     { id: 'jira', name: 'Jira', description: 'Import epics & stories; file bugs from exploratory findings (secret JIRA_API_TOKEN)', kind: 'tracker', enabled: false,
       settings: { baseUrl: '', project: '', email: '', deployment: 'cloud', storyTypes: 'Story', bugType: 'Bug', sprintField: 'customfield_10020', criteriaField: '' } },
     { id: 'github-issues', name: 'GitHub Issues', description: 'Import epic/story issues; file bugs as issues (secret GITHUB_ISSUES_TOKEN or GITHUB_TOKEN)', kind: 'tracker', enabled: false,

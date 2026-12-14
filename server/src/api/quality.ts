@@ -9,6 +9,7 @@ import { testCases, type TestCase } from '../services/testcases';
 import { defects, draftFromManual, draftFromRun } from '../services/defects';
 import { healing } from '../services/healing';
 import { workItems } from '../services/workitems';
+import { defectAssigned } from '../services/notify-events';
 import { listTrackers, transitionIssue, issueStatus } from '../services/trackers';
 import { linkManualDefect } from './project-runs';
 import { projectOf, projectScope } from './core';
@@ -41,11 +42,18 @@ qualityApi.post('/defects/draft', h((req, res) => {
 qualityApi.post('/defects', h(async (req, res) => {
   const p = projectOf(res);
   const d = await defects.create(p, req.body ?? {}, actorName(res));
+  defectAssigned(d, actorName(res));
   if (d.source.kind === 'manual' && d.tcIds[0]) linkManualDefect(p.id, d.source.manualRunId, d.tcIds[0], d.tracker?.key ?? d.id);
   res.status(201);
   return d;
 }));
-qualityApi.patch('/defects/:id', h((req, res) => defects.update(projectOf(res), req.params.id, req.body ?? {})));
+qualityApi.patch('/defects/:id', h((req, res) => {
+  const p = projectOf(res);
+  const before = defects.get(p.id, req.params.id).assignee;
+  const d = defects.update(p, req.params.id, req.body ?? {});
+  if (d.assignee && d.assignee !== before) defectAssigned(d, actorName(res));
+  return d;
+}));
 qualityApi.delete('/defects/:id', h((req, res) => { defects.remove(projectOf(res).id, req.params.id); return { ok: true }; }));
 qualityApi.post('/defects/:id/file', h(async (req, res) => {
   const p = projectOf(res);

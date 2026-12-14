@@ -14,6 +14,7 @@ import { runs } from '../services/runs';
 import { testCases } from '../services/testcases';
 import { defects } from '../services/defects';
 import { workItems } from '../services/workitems';
+import { storyAssigned } from '../services/notify-events';
 import { agents } from '../services/agents';
 import { assignIssue, listTrackers } from '../services/trackers';
 
@@ -152,6 +153,7 @@ adminApi.post('/admin/assignments', h(async (req, res) => {
       }
     }
     workItems.assign(key, { owner: u?.name ?? null, ownerId: u?.id, dueAt, by, ...(boardAssignee.assigneeId !== undefined || (!u && board?.startsWith('unassigned')) ? boardAssignee : {}) });
+    if (u && s.ownerId !== u.id) storyAssigned({ key, title: s.title, project: s.project, dueAt: dueAt ?? undefined }, u.id, by);
     results.push({ key, ok: true, board });
   }
   return { results };

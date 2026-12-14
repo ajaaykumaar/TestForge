@@ -69,6 +69,17 @@ export class Hub<C = unknown> {
     const msg = JSON.stringify({ channel: 'global', event });
     for (const ws of this.subs.keys()) if (ws.readyState === WebSocket.OPEN && this.allowed(ws, projectId)) ws.send(msg);
   }
+
+  /** Global event for the connections `pick` accepts (e.g. the recipients of a notification). */
+  where(event: Record<string, unknown>, pick: (ctx: C | undefined) => boolean) {
+    const msg = JSON.stringify({ channel: 'global', event });
+    for (const ws of this.subs.keys()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      let ok = false;
+      try { ok = pick(this.ctx.get(ws)); } catch { ok = false; }
+      if (ok) ws.send(msg);
+    }
+  }
 }
 
 export const hub = new Hub<{ principal: { id?: string; name: string; role: string } | null }>();

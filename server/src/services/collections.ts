@@ -68,14 +68,20 @@ function generated(p: Project) {
   if (!col.item.length) throw new Error('This project has no API test cases with request steps to build a collection from');
   return JSON.stringify(col, null, 2);
 }
+const finishListeners = new Set<(x: CollectionRun) => void>();
+const TERMINAL = new Set(['passed', 'failed', 'error', 'aborted']);
 function save(id: string, fn: (r: CollectionRun) => void) {
   let out!: CollectionRun;
-  runStore.update((d) => { const r = d.runs.find((x) => x.id === id); if (r) { fn(r); out = r; } });
+  let was = '';
+  runStore.update((d) => { const r = d.runs.find((x) => x.id === id); if (r) { was = r.status; fn(r); out = r; } });
   if (out) broadcast(out);
+  if (out && !TERMINAL.has(was) && TERMINAL.has(out.status)) for (const l of finishListeners) { try { l(out); } catch (e) { console.warn(`[collections] ${(e as Error).message}`); } }
   return out;
 }
 
 export const collections = {
+  /** Called once when a run reaches a terminal state. */
+  onFinish(fn: (x: CollectionRun) => void) { finishListeners.add(fn); return () => finishListeners.delete(fn); },
   list(pid: string) {
     const runs = runStore.get().runs.filter((r) => r.projectId === pid);
     return colStore.get().collections.filter((c) => c.projectId === pid).map((c) => {

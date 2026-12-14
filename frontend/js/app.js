@@ -28,6 +28,7 @@ async function boot() {
   const seen = new Map();
   let pending;
   onSocket((m) => {
+    if (m.channel === 'global' && m.event?.type === 'notification:new') { refreshBell(); return; }
     if (m.channel !== 'global' || m.event?.type !== 'run:summary') return;
     const r = m.event.run;
     if (seen.get(r.id) === r.status) return;
@@ -243,9 +244,17 @@ async function refreshBell() {
 async function openNotifications() {
   const { drawer, fmtAgo } = await import('./lib.js');
   const n = await api('/notifications').catch(() => ({ items: [] }));
-  drawer({ title: 'Notifications', body: n.items.length ? html`<div class="list card">${n.items.map((x) => html`<div class="list-item" style="cursor:default;align-items:flex-start"><span class="dot ${x.read ? '' : 'info'}" style="margin-top:6px"></span><div class="col grow" style="gap:2px"><div class="row"><b class="label-lg grow">${x.title}</b><span class="muted mono-sm">${fmtAgo(x.at)}</span></div><div class="body-sm muted" style="white-space:pre-line">${x.body}</div>${x.link ? html`<a class="body-sm" href="${x.link}">Open</a>` : ''}</div></div>`)}</div>` : empty('notifications_off', 'No notifications'),
-    foot: n.unread ? html`<button class="btn" data-read>Mark all read</button>` : '',
-    onMount: (el, close) => $('[data-read]', el)?.addEventListener('click', async () => { await api('/notifications/read', { method: 'POST', body: {} }); refreshBell(); close(); }) });
+  drawer({ title: 'Notifications', body: n.items.length ? html`<div class="list card">${n.items.map((x) => html`<div class="list-item" style="cursor:default;align-items:flex-start"><span class="dot ${x.read ? '' : 'info'}" style="margin-top:6px"></span><div class="col grow" style="gap:2px"><div class="row"><b class="label-lg grow">${x.title}</b><span class="muted mono-sm">${fmtAgo(x.at)}</span></div><div class="body-sm muted" style="white-space:pre-line">${x.body}</div>${x.link ? html`<a class="body-sm" href="${x.link}" data-open="${x.id}">Open</a>` : ''}</div></div>`)}</div>` : empty('notifications_off', 'No notifications'),
+    foot: html`<a class="btn ghost" href="#/settings/notifications" data-settings>${icon('tune', 'sm')} Settings</a><span class="grow"></span>${n.unread ? html`<button class="btn" data-read>Mark all read</button>` : ''}`,
+    onMount: (el, close) => {
+      $('[data-read]', el)?.addEventListener('click', async () => { await api('/notifications/read', { method: 'POST', body: {} }); refreshBell(); close(); });
+      el.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-open],[data-settings]');
+        if (!a) return;
+        if (a.dataset.open) api('/notifications/read', { method: 'POST', body: { ids: [a.dataset.open] } }).then(refreshBell).catch(() => {});
+        close();
+      });
+    } });
 }
 function quickSwitch() {
   const items = navGroups.flatMap((g) => g.items.flatMap((i) => (i.sub ? i.items.map((s) => ({ ...s, label: `${i.label} › ${s.label}` })) : [i])));

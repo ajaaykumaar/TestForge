@@ -8,6 +8,7 @@ import { findingsOf } from './services/findings';
 import { deviceLab } from './services/devices';
 import { appium } from './services/appium';
 import { notifications } from './services/notifications';
+import { mailer } from './services/mailer';
 import { configureTracker, fileBug, filedBugs, importStories, listEpics, listStories, listTrackers, TrackerError } from './services/trackers';
 import { configureChannel, digestStats, listChannels, sendDigest, testChannel } from './services/chat';
 import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
@@ -169,9 +170,19 @@ api.post('/appium/start', h(async (req) => {
 }));
 api.post('/appium/stop', h(() => appium.stop()));
 
-// ── Admin notifications ─────────────────────────────────────────────
-api.get('/notifications', h((_req, res) => ({ unread: notifications.unread(actor(res)), items: notifications.list(actor(res)) })));
-api.post('/notifications/read', h((req, res) => notifications.markRead(actor(res), Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined)));
+// ── Notifications (per user) ────────────────────────────────────────
+const who = (res: Response) => res.locals.principal as Principal | null;
+api.get('/notifications', h((_req, res) => ({ unread: notifications.unread(who(res)), items: notifications.list(who(res)) })));
+api.post('/notifications/read', h((req, res) => notifications.markRead(who(res), Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined)));
+api.get('/notifications/prefs', h((_req, res) => ({ kinds: notifications.kinds(), prefs: notifications.prefs(who(res)), email: notifications.emailStatus() })));
+api.put('/notifications/prefs', h((req, res) => notifications.setPrefs(who(res), req.body)));
+api.post('/notifications/email/test', h(async (req, res) => {
+  const p = who(res);
+  const u = p?.id ? users.get(p.id) : undefined;
+  const to = String(req.body?.to ?? u?.email ?? '').trim();
+  if (!to) throw new Error('Add an email address to your account, or give one to send the test to');
+  return mailer.send([to], '[TestForge] Test email', 'This is a test email from TestForge. Email notifications are working.', { force: true });
+}));
 
 // ── Issue trackers (Jira, GitHub Issues) ────────────────────────────
 api.get('/trackers', h(() => listTrackers()));

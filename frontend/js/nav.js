@@ -41,6 +41,7 @@ export function buildNav(project, user, counts = {}) {
     { id: 'quality', title: 'Quality', items: [
       { path: '/repository', label: 'Test repository', icon: 'inventory_2' },
       { path: '/manual', label: 'Manual execution', icon: 'checklist' },
+      { path: '/releases', label: 'Releases & cycles', icon: 'rocket_launch' },
       { path: '/runs', label: 'Runs & live trace', icon: 'monitoring', count: counts.runningRuns || undefined, live: !!counts.runningRuns },
       { path: '/healing', label: 'Self-healing', icon: 'healing', count: counts.healing || undefined },
       { path: '/defects', label: 'Defects', icon: 'bug_report', count: counts.openDefects || undefined },
@@ -60,6 +61,7 @@ export function buildNav(project, user, counts = {}) {
     ] },
     { id: 'infra', title: 'Infrastructure', items: [
       { path: '/environments', label: 'Environments & secrets', icon: 'dns' },
+      { path: '/testdata', label: 'Test data', icon: 'dataset' },
       { path: '/tools', label: 'Test tools', icon: 'construction' },
       ...(has('android') || has('ios') ? [{ path: '/device-lab', label: 'Device lab', icon: 'developer_board' }] : []),
     ] },
@@ -68,6 +70,7 @@ export function buildNav(project, user, counts = {}) {
       { path: '/settings/ai', label: 'AI accounts', icon: 'psychology' },
       { path: '/settings/exports', label: 'Exports & API collection', icon: 'download' },
       { path: '/settings/ci', label: 'CI / CD', icon: 'integration_instructions' },
+      { path: '/settings/notifications', label: 'Notifications', icon: 'notifications' },
       { path: '/settings/project', label: 'Project settings', icon: 'tune', perm: 'admin' },
       { path: '/settings/account', label: 'My account & tokens', icon: 'person' },
     ] },

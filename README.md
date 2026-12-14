@@ -163,6 +163,39 @@ A JMeter plan can contain Groovy code, so uploading and editing performance test
   - Collections refer to secrets by name (`{{SHOP_API_KEY}}`). TestForge passes only the secrets a collection uses, deletes them after the run, and removes them from the stored output.
   - Each request shows its response and assertions. A failed request becomes a defect in one click.
 
+### Releases, test cycles and test data
+
+- **Releases & cycles** (*Quality › Releases & cycles*): a release (for example `2.4.0`) groups test cycles. A cycle has:
+  - a scope of test cases, an owner and an assignee per case (assignees are notified);
+  - an environment and start / due dates;
+  - results: from the run it starts (*Run automated*), from a finished run you attach (a CI run, for example), and from manual entries. The newest result per case wins;
+  - exit criteria: minimum pass rate, every case executed, no blocked cases, and limits on open critical / major defects linked to the cases.
+- **Sign-off** (admins) records approve or reject with a comment and a snapshot of the evidence: counts, criteria, every result, the runs and the linked defects. Approving with unmet criteria needs an explicit waiver and a reason. A signed-off cycle is locked until an admin reopens it; the history keeps every decision.
+- **Test data** (*Infrastructure › Test data*): named data sets with rows per environment (an environment without rows of its own uses the *Any environment* rows). Secret columns are encrypted and never shown again. A run gets its environment's rows in a temporary file that is deleted when the run ends.
+
+  | Step | Loads into the scenario's variables |
+  |---|---|
+  | `Given I use the test data "users"` | the first row |
+  | `Given I use row 2 of the test data "users"` | that row |
+  | `Given I use the test data "users" where "role" is "admin"` | the first matching row |
+
+  Later steps use the columns as `<username>`, `<password>`.
+
+### Notifications
+
+The bell shows each user their own notices; *Settings › Notifications* chooses, per event, whether it appears in the bell and whether it is also emailed.
+
+| Event | Who |
+|---|---|
+| A run finished | whoever started it (not scheduled or agent runs) |
+| A QA agent failed | whoever started it and the agent's owner |
+| A defect, story or test cycle case was assigned | the assignee |
+| A cycle was signed off or rejected | its owner, its assignees and whoever created it or its release |
+| A performance test, security scan or API collection run failed | whoever started it |
+| Devices and system events | admins |
+
+Nobody is notified about their own action, and a notice about a project only reaches people who can open it. Email uses the **Email (SMTP)** settings (admins, same page; password in the secret `SMTP_PASSWORD`); each recipient gets their own message, with links built from `TF_PUBLIC_URL`.
+
 ## Admin console (port 4001)
 
 - **Overview:**
@@ -193,6 +226,7 @@ These live under *Settings* (admin). Tokens are encrypted secrets and are never 
 | GitHub (pull requests) | repository, base branch, projects folder | `GITHUB_TOKEN` |
 | Project board | each project picks Jira or GitHub Issues and its own project key / repo | — |
 | Google Chat / Microsoft Teams | events, digests | `GOOGLE_CHAT_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL` |
+| Email (SMTP) | host, port, security (STARTTLS / TLS / none), username, From | `SMTP_PASSWORD` |
 | BrowserStack | — | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` |
 | AI providers | enable, model, endpoint, default | `ANTHROPIC_API_KEY`, `GITHUB_MODELS_TOKEN`, `GEMINI_API_KEY`, `XAI_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY` (Ollama needs none) |
 
@@ -262,7 +296,7 @@ docker compose up --build
 | `TF_SECRET_KEY` | Encryption key for secrets and environment credentials. **Required in production.** |
 | `TF_API_TOKEN`, `TF_RUNNER_TOKEN`, `TF_VIEWER_TOKEN`, `TF_ACCESS_TOKENS` | Service tokens. `TF_API_TOKEN` also claims the first admin remotely. |
 | `TF_AUTH=off` | Single-user local mode with no accounts (development only). |
-| `TF_PUBLIC_URL` | Public address, used in links in chat, Slack and tracker comments. |
+| `TF_PUBLIC_URL` | Public address, used in links in emails, chat, Slack and tracker comments. |
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |
 | `TF_AI_EXTRA_HOSTS`, `TF_TRACKER_EXTRA_HOSTS` | Extra allowed hosts for AI endpoints and Jira Data Center. |

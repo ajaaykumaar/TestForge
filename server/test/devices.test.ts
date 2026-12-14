@@ -80,13 +80,13 @@ test('runs: devices and app targets become projects; no default browser added', 
   assert.deepEqual(both.projects, ['chromium', 'chrome', 'edge', 'device-pixel-10']);
 });
 
-test('permissions: devices, apps, Appium and the admin inbox', () => {
+test('permissions: devices, apps, Appium and the inbox', () => {
   assert.equal(requiredPermission('POST', '/api/devices'), 'admin');
   assert.equal(requiredPermission('DELETE', '/api/devices/pixel-11-pro'), 'admin');
   assert.equal(requiredPermission('POST', '/api/devices/lab/refresh'), 'run');
   assert.equal(requiredPermission('POST', '/api/apps/upload'), 'run');
   assert.equal(requiredPermission('POST', '/api/appium/start'), 'admin');
   assert.equal(requiredPermission('POST', '/api/appium/drivers/uiautomator2'), 'admin');
-  assert.equal(requiredPermission('GET', '/api/notifications'), 'admin');
+  assert.equal(requiredPermission('GET', '/api/notifications'), 'view'); // per-user inbox: each user sees only their own notices
   assert.equal(requiredPermission('GET', '/api/devices'), 'view');
 });

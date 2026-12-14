@@ -255,7 +255,6 @@ const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/audit(\/|$)/, 'admin'],
   [/^\/api\/users(\/|$)/, 'admin'],
   [/^\/api\/admin(\/|$)/, 'admin'],
-  [/^\/api\/notifications(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
   // Project BDD assets + Test validator: QA engineers.
@@ -302,6 +301,16 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],
+  // Releases, test cycles (not sign-off / reopen: admins) and test data: QA engineers.
+  ['POST', /^\/api\/projects\/[\w-]+\/(releases|cycles|testdata)$/, 'run'],
+  ['PATCH', /^\/api\/projects\/[\w-]+\/(releases|cycles)\/[\w-]+$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/(cycles|testdata)\/[\w-]+$/, 'run'],
+  ['PUT', /^\/api\/projects\/[\w-]+\/testdata\/[\w-]+$/, 'run'],
+  ['PUT', /^\/api\/projects\/[\w-]+\/cycles\/[\w-]+\/results\/[\w-]+$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/cycles\/[\w-]+\/(run|attach-run)$/, 'run'],
+  // Own inbox and notification preferences: everyone signed in.
+  ['POST', /^\/api\/notifications\/read$/, 'view'],
+  ['PUT', /^\/api\/notifications\/prefs$/, 'view'],
   ['DELETE', /^\/api\/me\/tokens\/tok_[a-f0-9]+$/, 'view'],
   ['POST', /^\/api\/runs\/start$/, 'run'],
   ['POST', /^\/api\/runs\/[\w-]+\/abort$/, 'run'],
