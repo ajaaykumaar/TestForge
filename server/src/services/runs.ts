@@ -169,7 +169,10 @@ class RunManager {
     const envRec = environments.raw(envId);
     if (!envRec && !req.targetUrl) throw new Error(`Unknown environment "${envId}" and no targetUrl given`);
     const baseURL = (req.targetUrl || envRec!.baseURL).replace(/\/+$/, '');
-    try { new URL(baseURL); } catch { throw new Error('targetUrl must be an absolute URL'); }
+    let parsed: URL;
+    try { parsed = new URL(baseURL); } catch { throw new Error('targetUrl must be an absolute http(s) URL'); }
+    // file:, javascript:, ftp: … would point the browsers at local files or script, not a web app.
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error('targetUrl must use http or https');
 
     const id = 'run_' + randomBytes(3).toString('hex');
     const { args, projects } = buildArgs(req, envRec?.readOnly ?? false);

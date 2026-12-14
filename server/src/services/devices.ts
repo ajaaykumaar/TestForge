@@ -73,7 +73,11 @@ export const deviceLab = {
     return entry;
   },
   removeCustom(id: string) {
-    if (!store.get().custom.some((d) => d.id === id)) throw new Error('Custom device not found (built-in Playwright profiles cannot be removed)');
+    if (!store.get().custom.some((d) => d.id === id)) {
+      // A built-in profile exists but is read-only (400); anything else is simply unknown (404).
+      if (playwrightProfiles().some((p) => p.id === id)) throw new Error('Built-in Playwright profiles cannot be removed; only devices added by admins can');
+      throw new Error('Custom device not found');
+    }
     store.update((d) => { d.custom = d.custom.filter((x) => x.id !== id); });
   },
 

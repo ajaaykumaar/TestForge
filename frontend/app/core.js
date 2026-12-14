@@ -188,6 +188,30 @@ async function renderUserChip(anchor) {
   anchor.parentElement.append(chip);
 }
 
+/**
+ * The Stitch sidebar ships a sample persona ("Maya Lin · Staff QA Engineer"). Show who is actually
+ * signed in instead, so nobody mistakes the sample for the account doing the work.
+ */
+const ROLE_TITLES = { admin: 'Admin', runner: 'Runner (runs tests)', viewer: 'Viewer (read-only)' };
+async function renderSidebarPersona() {
+  const nameEl = $$('aside span').find((s) => s.textContent.trim() === 'Maya Lin' || s.dataset.tfPersona === 'name');
+  if (!nameEl) return;
+  const s = await session;
+  const user = s.user ?? { name: 'local', role: 'admin' };
+  const display = !s.required ? 'Local user' : user.name;
+  const roleEl = nameEl.nextElementSibling;
+  const avatar = nameEl.parentElement?.previousElementSibling;
+  nameEl.dataset.tfPersona = 'name';
+  nameEl.textContent = display;
+  nameEl.title = display;
+  if (roleEl) roleEl.textContent = !s.required ? 'Single-user mode · full access' : (ROLE_TITLES[user.role] ?? user.role);
+  if (avatar) {
+    const initials = display.split(/[\s._@-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
+    avatar.textContent = initials;
+    avatar.setAttribute('aria-hidden', 'true');
+  }
+}
+
 /** Admin inbox bell (new devices, emulators, simulators, devices added by other admins). */
 async function renderAdminBell(anchor) {
   const s = await session;
@@ -228,6 +252,7 @@ async function openInbox() {
 }
 
 export async function hydrateShell() {
+  renderSidebarPersona(); // needs only the session, not /meta
   try {
     const meta = await api('/meta');
     const pw = $$('header span').find((s) => /^Playwright /.test(s.textContent.trim()));
@@ -278,16 +303,20 @@ export function toast(message, kind = 'info') {
  * Promise-based form modal. fields: [{ name, label, type: text|password|textarea|select|checkbox|code, value, options, placeholder, hint, required }]
  * Resolves with values or null (cancelled). `onSubmit(values, ui)` may throw to keep the dialog open with an error.
  */
+let modalSeq = 0;
 export function modal({ title, subtitle = '', fields = [], submitLabel = 'Save', onSubmit, wide = false, extra = '' }) {
+  // Per-instance ids: dialogs can stack (e.g. a confirmation over a results dialog), and shared ids would
+  // make aria-labelledby and <label for> point at the first dialog.
+  const uid = `tf-m${++modalSeq}`;
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'fixed inset-0 z-50 bg-surface/80 flex items-start justify-center overflow-y-auto p-gutter-xl';
     const input = 'w-full rounded bg-surface-container-low border border-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none';
     overlay.innerHTML = `
-      <form role="dialog" aria-modal="true" aria-labelledby="tf-modal-title" class="w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} mt-section bg-surface-container border border-outline-variant rounded-md p-gutter-xl flex flex-col gap-gutter-lg">
+      <form role="dialog" aria-modal="true" aria-labelledby="${uid}-title" class="w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} mt-section bg-surface-container border border-outline-variant rounded-md p-gutter-xl flex flex-col gap-gutter-lg">
         <header class="flex items-start justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
           <div class="flex flex-col gap-gutter-xs">
-            <h2 id="tf-modal-title" class="font-headline text-headline-md text-on-surface">${esc(title)}</h2>
+            <h2 id="${uid}-title" class="font-headline text-headline-md text-on-surface">${esc(title)}</h2>
             ${subtitle ? `<p class="font-body text-body-sm text-on-surface-variant">${subtitle}</p>` : ''}
           </div>
           <button type="button" data-close aria-label="Close" class="w-8 h-8 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center">
@@ -296,7 +325,7 @@ export function modal({ title, subtitle = '', fields = [], submitLabel = 'Save',
         </header>
         <div class="flex flex-col gap-gutter-md">
           ${fields.map((f) => {
-            const id = `tf-f-${f.name}`;
+            const id = `${uid}-f-${f.name}`;
             const hint = f.hint ? `<span class="font-body text-body-sm text-on-surface-variant">${f.hint}</span>` : '';
             if (f.type === 'checkbox') return `<label class="flex items-center gap-gutter-sm font-label text-label-lg text-on-surface"><input id="${id}" name="${f.name}" type="checkbox" ${f.value ? 'checked' : ''} class="rounded border-outline bg-surface-container text-primary focus:ring-primary">${esc(f.label)}</label>${hint}`;
             const ctl = f.type === 'textarea' || f.type === 'code'

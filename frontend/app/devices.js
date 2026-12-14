@@ -71,7 +71,7 @@ export async function mountDeviceLab({ anchor, onChange, currentEnv }) {
           <label class="inline-flex items-center gap-gutter-xs font-label text-label-md text-on-surface"><input type="checkbox" data-f="landscape" ${filters.landscape ? 'checked' : ''} class="${CB}">Landscape variants</label>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-gutter-xs max-h-72 overflow-y-auto pr-gutter-xs" data-device-grid>
-          ${list.map((d) => `<label class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded bg-surface-container-low border ${selected.has(d.id) ? 'border-primary' : 'border-outline-variant'} cursor-pointer">
+          ${list.map((d) => `<label data-device-row="${esc(d.id)}" class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded bg-surface-container-low border ${selected.has(d.id) ? 'border-primary' : 'border-outline-variant'} cursor-pointer">
             <span class="flex items-center gap-gutter-sm min-w-0">
               <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">${FF_ICON[d.formFactor] ?? 'smartphone'}</span>
               <span class="flex flex-col min-w-0"><span class="font-label text-label-md text-on-surface truncate">${esc(d.name)}${d.source === 'custom' ? ' <span class="font-mono text-mono-sm text-primary">custom</span>' : ''}</span>

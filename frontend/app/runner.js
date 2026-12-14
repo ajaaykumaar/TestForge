@@ -183,7 +183,8 @@ async function init() {
     e.preventDefault();
     const s = selection();
     if (!s.types.length) return toast('Select at least one test type.', 'error');
-    if (!s.browsers.length && !(s.types.length === 1 && s.types[0] === 'api')) return toast('Select at least one browser or viewport.', 'error');
+    // Emulated Device Lab profiles are targets too: a device-only run is valid (mobile web on devices).
+    if (!s.browsers.length && !s.devices.length && !(s.types.length === 1 && s.types[0] === 'api')) return toast('Select at least one browser, viewport or Device Lab device.', 'error');
     const env = envs.find((x) => x.id === s.envId);
     const body = { ...s, envId: s.envId || undefined, targetUrl: env && env.baseURL === s.targetUrl ? undefined : s.targetUrl };
     try {

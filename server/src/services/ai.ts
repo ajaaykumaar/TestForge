@@ -71,7 +71,7 @@ function resolve(id?: string) {
 }
 
 // ── Provider calls ────────────────────────────────────────────────────
-async function callClaude(model: string, key: string, context: string, turns: ChatTurn[]): Promise<Completion> {
+async function callClaude(model: string, key: string, context: string, turns: ChatTurn[], system = SYSTEM_PROMPT): Promise<Completion> {
   const client = new Anthropic({ apiKey: key, timeout: TIMEOUT_MS });
   // The contract + framework API is identical for every request: cache it.
   const messages: Anthropic.Beta.BetaMessageParam[] = turns.map((t, i) => (i === 0 && t.role === 'user' && context
@@ -81,7 +81,7 @@ async function callClaude(model: string, key: string, context: string, turns: Ch
   const stream = client.beta.messages.stream({
     model,
     max_tokens: MAX_TOKENS,
-    system: SYSTEM_PROMPT,
+    system,
     thinking: { type: 'adaptive' },
     output_config: { effort: 'high' },
     messages,
@@ -118,19 +118,27 @@ async function httpJson(url: string, headers: Record<string, string>, body: unkn
   return json;
 }
 
-async function complete(p: ProviderDef, context: string, turns: ChatTurn[]): Promise<Completion> {
+async function complete(p: ProviderDef, context: string, turns: ChatTurn[], system = SYSTEM_PROMPT): Promise<Completion> {
   const s = settingsOf(p);
   const key = secrets.value(s.secretKey!);
-  if (p.protocol === 'anthropic') return callClaude(s.model, key, context, turns);
-  const withContext = turns.map((t, i) => (i === 0 ? { ...t, content: `${context}\n${t.content}` } : t));
+  if (p.protocol === 'anthropic') return callClaude(s.model, key, context, turns, system);
+  const withContext = turns.map((t, i) => (i === 0 && context ? { ...t, content: `${context}\n${t.content}` } : t));
   const endpoint = checkEndpoint(s.endpoint!, extraHosts());
   if (p.protocol === 'gemini') {
     const url = `${endpoint.replace(/\/+$/, '')}/models/${encodeURIComponent(s.model)}:generateContent`;
-    return parseGemini(await httpJson(url, { 'x-goog-api-key': key }, geminiBody(SYSTEM_PROMPT, withContext, MAX_TOKENS), p.name), s.model);
+    return parseGemini(await httpJson(url, { 'x-goog-api-key': key }, geminiBody(system, withContext, MAX_TOKENS), p.name), s.model);
   }
   const headers: Record<string, string> = { authorization: `Bearer ${key}` };
   if (p.id === 'copilot') { headers.accept = 'application/vnd.github+json'; headers['x-github-api-version'] = '2022-11-28'; }
-  return parseOpenAiChat(await httpJson(endpoint, headers, openAiChatBody(s.model, SYSTEM_PROMPT, withContext, MAX_TOKENS), p.name), s.model);
+  return parseOpenAiChat(await httpJson(endpoint, headers, openAiChatBody(s.model, system, withContext, MAX_TOKENS), p.name), s.model);
+}
+
+/** One-shot completion with a caller-supplied system prompt (used by test-plan generation). */
+export async function completeWith(providerId: string | undefined, system: string, prompt: string) {
+  const p = resolve(providerId);
+  const out = await complete(p, '', [{ role: 'user', content: prompt }], system);
+  if (out.stop === 'max_tokens' || out.stop === 'length' || out.stop === 'MAX_TOKENS') throw new Error(`${p.name} ran out of output tokens`);
+  return { ...out, provider: p.id, providerName: p.name };
 }
 
 /** Cheap connectivity check used by the integration dialog. */

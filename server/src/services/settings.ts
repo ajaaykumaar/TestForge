@@ -72,6 +72,10 @@ export const environments = {
     let saved!: Environment;
     envStore.update((d) => {
       const existing = input.id ? d.environments.find((e) => e.id === input.id) : undefined;
+      // Environments are picked by name everywhere in the UI, so two with the same name are ambiguous.
+      const wanted = input.name.trim().toLowerCase();
+      const clash = d.environments.find((e) => e !== existing && e.name.trim().toLowerCase() === wanted);
+      if (clash) throw new Error(`An environment named "${clash.name}" already exists`);
       const target: Environment = existing ?? { id: uniqueId(d.environments, slug(input.name)), name: '', baseURL: '', readOnly: false, credentials: {}, createdAt: new Date().toISOString() };
       target.name = input.name.trim();
       target.baseURL = url.origin + url.pathname.replace(/\/+$/, '');

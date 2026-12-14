@@ -149,14 +149,14 @@ The design adds the following, all built from existing design tokens and compone
 .
 ├── frontend/
 │   ├── stitch/<screen>/<Screen>.html   # untouched Stitch screens
-│   └── app/                            # bridge modules: core, runner, live, dashboard, reports, environments, cases, explore, trackers, devices
+│   └── app/                            # bridge modules: core, runner, live, dashboard, reports, environments, cases, explore, trackers, devices, testplans
 ├── server/src/
 │   ├── index.ts                        # static screens + /api + /ws + /artifacts + /baselines + /trace-viewer
 │   ├── routes.ts                       # REST API (below)
 │   ├── config.ts
-│   ├── lib/        json-store · crypto (AES-256-GCM) · hub (WebSocket) · proc (spawn/kill tree) · ai-providers · trackers · chat · devices
+│   ├── lib/        json-store · crypto (AES-256-GCM) · hub (WebSocket) · proc (spawn/kill tree) · ai-providers · trackers · chat · devices · doc-extract · requirements
 │   ├── services/   runs · catalog · generated · github · workitems · settings · analysis · scheduler · agents · ai · findings
-│   │               trackers · bugs · chat · notifications · devices · appium
+│   │               trackers · bugs · chat · notifications · devices · appium · testplans
 │   └── cli/validate-generated.ts       # CI guardrail gate (same rules as the UI)
 ├── framework/
 │   ├── playwright.config.ts            # setup, api, chromium, firefox, webkit, chrome, edge, mobile-chrome, mobile-safari, device-*, app-*
@@ -279,9 +279,36 @@ If any check fails, **nothing is saved** and you see each issue with its line nu
 
 Endpoints must use HTTPS and be on an allow-list of the providers' own hosts. Add more hosts, for example a corporate gateway, with `TF_AI_EXTRA_HOSTS`. Keys are kept only in the encrypted secrets vault.
 
-The AI providers only write tests. QA agents, triage and exploratory testing never call a model.
+The AI providers only write tests and, if you choose AI-assisted mode, add to test plans. QA agents, triage and exploratory testing never call a model.
 
 **Retest:** in Reports, **Retest failures** reruns a run's failed tests, or the ones you pick (up to 200). It reruns them on the same environment and projects with no retries, and the new run is labelled `Retest · <original>`. Use `POST /api/runs/:id/retest` or the MCP tool `testforge_retest_failures` for the same thing.
+
+## Test plans and test cases from a PRD, FRD or BRD
+
+On **Test Cases**, click **Test plan from PRD**. Upload the requirements document or paste its text, then click **Generate test plan**. This needs the runner role; viewers can open and download plans.
+
+| Accepted | Not accepted (with the reason shown) |
+|---|---|
+| PDF with a text layer, Word `.docx`, Markdown, plain text, HTML; up to 20 MB | legacy `.doc` (save as `.docx`), macro files, spreadsheets, slides, scanned PDFs with no text (run OCR first), files whose content does not match the extension |
+
+**What it produces**
+- **Requirements**: ids such as `FR-1`, `BR-203` or `SEC-2`; "shall/must" statements; user stories; tables of requirements; Given/When/Then and acceptance criteria. Priority comes from the document or MoSCoW. It also reads out-of-scope items and assumptions. Revision history and glossaries are skipped.
+- **Test cases**: each is linked to one requirement and has technique, preconditions, steps, test data, expected result and priority. Types are positive, negative, boundary, false-positive, security, role-based access, performance, accessibility, compatibility and resilience. Boundary cases come from the numbers in the text: ranges (min−1, min, mid, max, max+1), money thresholds ($1,000.00 vs $1,000.01), lockouts (N−1, N, reset, duration) and deadlines.
+- **Review findings**: vague words ("fast", "intuitive"), non-functional requirements with no measurable target, stories without acceptance criteria, missing error behaviour, compound requirements, "should/may", duplicate ids, and documents with no requirements (shown as 0% coverage, never 100%).
+- **Test plan**: the IEEE 829 / ISO 29119-3 sections: scope, approach, pass/fail, entry and exit criteria, suspension, environments, roles, an estimate, risks, deliverables and approvals. A traceability matrix links each requirement to its cases.
+
+**Downloads**
+- **Excel**: Summary, Test Plan, Requirements, Test Cases, Traceability and Review Findings sheets. The Test Cases sheet has Status (Not Run, Pass, Fail, Blocked, Skipped), Actual result, Defect ID, Tester and Executed on columns to fill in during execution. Traceability and summary counts are formulas, so they update as you fill in the statuses.
+- **Markdown**: the plan for a wiki or pull request.
+- **CSV**: test cases for import into TestRail, Xray or Zephyr. Cells that could run as spreadsheet formulas are neutralised.
+
+From a requirement, **Generate Playwright spec** opens the Generate dialog prefilled with the requirement and its cases. If no AI provider is set up, it opens **Copy AI prompt** prefilled instead.
+
+**Analysis modes**
+- **Rules-based** (the default) is deterministic and never leaves the server.
+- **AI-assisted** appears once an admin enables an AI provider. It sends the document text to that provider and merges the extra requirements, cases and open questions after validating them. If the provider fails, the plan falls back to the rules-based result and says so.
+
+**What is stored:** only the plan, the file name and the file's SHA-256, under `server/data/testplans/` (latest 300). The uploaded file is not stored.
 
 ## Exploratory testing
 
@@ -591,6 +618,8 @@ When tokens are configured, send `Authorization: Bearer <token>`. The role colum
 | | `PATCH /trackers/:id` | admin |
 | Chat | `GET /chat`, `GET /chat/digest/:period` (daily\|weekly\|monthly) | viewer |
 | | `PATCH /chat/:id`, `POST /chat/:id/test`, `POST /chat/digest` `{period, channel?}` | admin |
+| Test plans | `GET /testplans`, `GET /testplans/:id`, `GET /testplans/:id/export?format=xlsx\|md\|csv` | viewer |
+| | `POST /testplans/upload?name=&docType=&product=&mode=rules\|ai&provider=` (raw file body), `POST /testplans/text` `{text, name?, docType?, product?, mode?, provider?}`, `DELETE /testplans/:id` | runner |
 | AI providers | `GET /ai/providers`, `GET /ai/prompt` | viewer |
 | | `POST /ai/generate` | runner |
 | | `PATCH /ai/providers/:id`, `POST /ai/providers/:id/test` | admin |

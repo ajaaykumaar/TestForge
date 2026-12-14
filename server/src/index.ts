@@ -13,11 +13,13 @@ import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { config, FRAMEWORK_DIR, FRONTEND_DIR, RUNS_DIR } from './config';
+import { config, DATA_DIR, FRAMEWORK_DIR, FRONTEND_DIR, RUNS_DIR } from './config';
 import { hub } from './lib/hub';
 import { audit } from './lib/audit';
+import { writeJsonAtomic } from './lib/json-store';
 import {
-  authRequired, checkRequest, identify, LOCAL_ADMIN, policyFromEnv, principalForToken, ROLE_PERMISSIONS, SESSION_COOKIE, type Principal,
+  authRequired, checkRequest, identify, LOCAL_ADMIN, parseCookies, policyFromEnv, ROLE_PERMISSIONS, SESSION_COOKIE, SESSION_TTL_MS,
+  SessionStore, tokenEntryFor, type Principal,
 } from './lib/security';
 import { api } from './routes';
 import { BASELINES_DIR } from './services/runs';
@@ -30,7 +32,12 @@ const app = express();
 app.disable('x-powered-by');
 
 // ── Access control: Host allow-list, same-origin writes, tokens + roles, audit ──
-const policy = policyFromEnv();
+// Sessions survive a restart; only hashed ids and token fingerprints are written.
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const savedSessions = (() => { try { return JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')); } catch { return []; } })();
+const policy = policyFromEnv(process.env, new SessionStore(savedSessions, (records) => {
+  try { writeJsonAtomic(SESSIONS_FILE, records); } catch (e) { console.error('[auth] could not save sessions:', (e as Error).message); }
+}));
 app.use((req, res, next) => {
   const v = checkRequest({ method: req.method, path: req.path, headers: req.headers }, policy);
   if (v.ok) {
@@ -73,8 +80,8 @@ app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
   const ip = req.socket.remoteAddress ?? '?';
   const f = failures.get(ip);
   if (f && f.count >= 10 && f.until > Date.now()) return res.status(429).json({ error: 'Too many failed sign-in attempts. Try again in a few minutes.' });
-  const principal = principalForToken(String(req.body?.token ?? ''), policy);
-  if (!principal) {
+  const entry = tokenEntryFor(String(req.body?.token ?? ''), policy);
+  if (!entry) {
     const cur = f && f.until > Date.now() ? f : { count: 0, until: Date.now() + 10 * 60_000 };
     cur.count++;
     failures.set(ip, cur);
@@ -82,13 +89,21 @@ app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
     return res.status(401).json({ error: 'Invalid access token' });
   }
   failures.delete(ip);
-  const token = policy.tokens.find((t) => t.name === principal.name && t.role === principal.role)!;
+  const principal: Principal = { name: entry.name, role: entry.role };
+  // Signing in again replaces this browser's previous session rather than leaving it valid.
+  policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
+  const sid = policy.sessions.create(entry);
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${7 * 86400}${secure}`);
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`);
   audit({ actor: principal.name, role: principal.role, method: 'POST', path: '/api/auth/login', status: 200, ip });
   return res.json({ ok: true, user: principal });
 });
-app.post('/api/auth/logout', (_req, res) => {
+app.post('/api/auth/logout', (req, res) => {
+  // Delete the session server-side: a copied cookie must not keep working after sign-out.
+  const p = res.locals.principal as Principal | null;
+  if (policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]) && p) {
+    audit({ actor: p.name, role: p.role, method: 'POST', path: '/api/auth/logout', status: 200, ip: req.socket.remoteAddress });
+  }
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
   res.json({ ok: true });
 });

@@ -240,10 +240,20 @@ async function init() {
     id = (list.find((r) => r.status === 'running') ?? list[0])?.id;
   }
   if (!id) {
+    // Clear every piece of the design's sample run, so nothing reads as a real run or error.
     statusBadge.textContent = 'No runs yet';
+    workerBadge.textContent = 'idle';
+    urlText.textContent = 'no target';
+    timestamp.textContent = '';
+    timelineCount.textContent = '0 actions';
+    errorCount.textContent = '0 errors';
+    errorCount.className = 'font-mono text-mono-sm text-on-surface-variant tabular-nums';
+    readout.textContent = '0.00s / 0.00s';
+    scrubber.disabled = true;
+    abortBtn.disabled = true;
     timelineList.innerHTML = '<a href="../test-matrix-runner/TestMatrixRunner.html" class="font-label text-label-md text-secondary hover:underline px-gutter-sm">Start a run from the Test Matrix</a>';
-    frameHost.innerHTML = '';
-    logList.innerHTML = '';
+    frameHost.innerHTML = '<p class="m-auto p-gutter-lg font-mono text-mono-sm text-on-surface-variant">No run selected</p>';
+    logList.innerHTML = '<p class="px-gutter-lg py-gutter-md font-body text-body-sm text-on-surface-variant">No console or network entries.</p>';
     return;
   }
   subscribe(id);

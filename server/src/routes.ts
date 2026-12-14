@@ -13,7 +13,7 @@ import { configureChannel, digestStats, listChannels, sendDigest, testChannel } 
 import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
 import { readAudit } from './lib/audit';
 import { runNode, playwrightCli } from './lib/proc';
-import type { Principal } from './lib/security';
+import { safeEqual, type Principal } from './lib/security';
 import { agents } from './services/agents';
 import { dashboardStats, runReport } from './services/analysis';
 import { extractSteps, getCatalog, invalidateCatalog } from './services/catalog';
@@ -23,6 +23,7 @@ import { sendTestNotification } from './services/notify';
 import { runs, runSummary, slimTest, type RunRequest } from './services/runs';
 import { environments, integrations, quarantine, secrets } from './services/settings';
 import { workItems } from './services/workitems';
+import { exportName, testPlans, toCsv, toMarkdown, toXlsx } from './services/testplans';
 import { reschedule } from './services/scheduler';
 
 type Handler = (req: Request, res: Response) => unknown;
@@ -276,6 +277,38 @@ api.post('/ai/generate', h(async (req, res) => {
 }));
 
 // ── Sprints / epics / stories + GitHub (PR-only) ─────────────────────
+// ── Test plans from requirement documents (PRD / FRD / BRD) ───────────────
+const planOpts = (q: Request['query'], b: Record<string, unknown> = {}) => ({
+  name: String(q.name ?? b.name ?? ''), docType: String(q.docType ?? b.docType ?? 'auto'), product: String(q.product ?? b.product ?? ''),
+  mode: String(q.mode ?? b.mode ?? 'rules'), provider: q.provider || b.provider ? String(q.provider ?? b.provider) : undefined,
+});
+api.post('/testplans/upload', express.raw({ type: () => true, limit: '21mb' }), h(async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new Error('Send the document as the request body');
+  res.status(201);
+  return testPlans.fromUpload(req.body, planOpts(req.query), actor(res));
+}));
+api.post('/testplans/text', h(async (req, res) => {
+  res.status(201);
+  return testPlans.fromText(String(req.body?.text ?? ''), planOpts({}, req.body ?? {}), actor(res));
+}));
+api.get('/testplans', h(() => testPlans.list()));
+api.get('/testplans/:id', h((req) => testPlans.get(String(req.params.id))));
+api.delete('/testplans/:id', h((req) => testPlans.remove(String(req.params.id))));
+api.get('/testplans/:id/export', h(async (req, res) => {
+  const rec = testPlans.get(String(req.params.id));
+  const fmt = String(req.query.format ?? 'xlsx');
+  const send = (type: string, ext: string, body: string | Buffer) => {
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Disposition', `attachment; filename="${exportName(rec, ext)}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(body);
+  };
+  if (fmt === 'xlsx') return void send('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', await toXlsx(rec));
+  if (fmt === 'md') return void send('text/markdown; charset=utf-8', 'md', toMarkdown(rec));
+  if (fmt === 'csv') return void send('text/csv; charset=utf-8', 'csv', toCsv(rec));
+  throw new Error('format must be xlsx, md or csv');
+}));
+
 api.get('/workitems', h(() => workItems.tree()));
 api.post('/workitems/branch', h((req) => workItems.createBranch(req.body ?? {})));
 api.post('/workitems/:key/pr', h((req, res) => workItems.raisePullRequest(String(req.params.key).toUpperCase(), { draft: req.body?.draft, reviewers: req.body?.reviewers, raisedBy: actor(res) })));
@@ -345,7 +378,7 @@ api.get('/stats', h(() => dashboardStats()));
 // ── Inbound CI trigger (bearer token) ────────────────────────────────
 api.post('/hooks/trigger', h((req, res) => {
   if (!config.triggerToken) { res.status(404); return { error: 'Trigger hook disabled (set TF_TRIGGER_TOKEN)' }; }
-  if (req.headers.authorization !== `Bearer ${config.triggerToken}`) { res.status(401); return { error: 'Invalid token' }; }
+  if (!safeEqual(String(req.headers.authorization ?? ''), `Bearer ${config.triggerToken}`)) { res.status(401); return { error: 'Invalid token' }; }
   const run = runs.start({ ...(req.body as RunRequest), updateSnapshots: undefined, agentId: undefined, explore: undefined, trigger: (req.body as RunRequest)?.trigger ?? 'CI webhook', actor: 'ci-webhook' });
   res.status(202);
   return { id: run.id, statusUrl: `/api/runs/${run.id}/status` };

@@ -31,13 +31,92 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 
 export interface Principal { name: string; role: Role }
 
-interface TokenEntry extends Principal { token: string; session: string }
+interface TokenEntry extends Principal { token: string; /** sha256 of the token: links sessions to it without storing it */ fp: string }
 
 export interface AccessPolicy {
   /** Empty = no token required: everyone is a local admin (single-user mode). */
   tokens: TokenEntry[];
   /** Hostnames (no port) accepted in the Host header. '*' disables the check. */
   allowedHosts: string[];
+  /** UI sign-in sessions (random ids, server-side, revocable). */
+  sessions: SessionStore;
+}
+
+// ── UI sessions ──────────────────────────────────────────────────────
+// The cookie holds a random id; the server keeps only its SHA-256, the token's fingerprint and
+// timestamps. Sign-out deletes the session; it also ends after SESSION_IDLE_MS without use,
+// after SESSION_TTL_MS in total, or as soon as the token that created it is removed.
+export const SESSION_TTL_MS = 7 * 86_400_000;
+export const SESSION_IDLE_MS = 24 * 3_600_000;
+const MAX_SESSIONS = 2000;
+const TOUCH_PERSIST_MS = 5 * 60_000; // lastSeen is written back at most this often
+
+export interface SessionRecord { idHash: string; fp: string; created: number; lastSeen: number }
+
+const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+export const tokenFingerprint = (token: string) => sha256(`testforge-token:${token}`);
+
+export class SessionStore {
+  private map = new Map<string, SessionRecord>();
+  private persisted = new Map<string, number>(); // idHash → lastSeen as last written
+
+  constructor(initial: unknown = [], private persist?: (records: SessionRecord[]) => void, private now: () => number = Date.now) {
+    for (const r of Array.isArray(initial) ? initial : []) {
+      if (r && typeof r.idHash === 'string' && /^[a-f0-9]{64}$/.test(r.idHash) && typeof r.fp === 'string'
+        && Number.isFinite(r.created) && Number.isFinite(r.lastSeen)) {
+        this.map.set(r.idHash, { idHash: r.idHash, fp: r.fp, created: r.created, lastSeen: r.lastSeen });
+        this.persisted.set(r.idHash, r.lastSeen);
+      }
+    }
+    this.prune();
+  }
+
+  get size() { return this.map.size; }
+
+  /** Starts a session for a token; returns the cookie value (shown to nobody else, stored only hashed). */
+  create(token: Pick<TokenEntry, 'fp'>): string {
+    this.prune();
+    const id = crypto.randomBytes(32).toString('base64url');
+    const t = this.now();
+    this.map.set(sha256(id), { idHash: sha256(id), fp: token.fp, created: t, lastSeen: t });
+    while (this.map.size > MAX_SESSIONS) this.map.delete(this.map.keys().next().value!); // oldest first
+    this.save();
+    return id;
+  }
+
+  /** The current principal for a cookie value, or null when unknown, expired, idle or its token is gone. */
+  resolve(id: string, tokens: TokenEntry[]): Principal | null {
+    if (!id || id.length > 200) return null;
+    const key = sha256(id);
+    const rec = this.map.get(key);
+    if (!rec) return null;
+    const t = this.now();
+    const token = tokens.find((x) => x.fp === rec.fp);
+    if (!token || this.expired(rec, t)) { this.map.delete(key); this.save(); return null; }
+    rec.lastSeen = t;
+    if (t - (this.persisted.get(key) ?? 0) > TOUCH_PERSIST_MS) this.save();
+    return { name: token.name, role: token.role };
+  }
+
+  /** Sign-out: the cookie value stops working everywhere at once. */
+  revoke(id: string | undefined): boolean {
+    if (!id) return false;
+    const ok = this.map.delete(sha256(id));
+    if (ok) this.save();
+    return ok;
+  }
+
+  private expired(r: SessionRecord, t: number) { return t - r.created > SESSION_TTL_MS || t - r.lastSeen > SESSION_IDLE_MS; }
+
+  private prune() {
+    const t = this.now();
+    for (const [k, r] of this.map) if (this.expired(r, t)) this.map.delete(k);
+  }
+
+  private save() {
+    this.persisted = new Map([...this.map.values()].map((r) => [r.idHash, r.lastSeen]));
+    this.persist?.([...this.map.values()]);
+  }
 }
 
 export const SESSION_COOKIE = 'tf_cp_session';
@@ -55,7 +134,7 @@ const isRole = (r: string): r is Role => r === 'viewer' || r === 'runner' || r =
  *                      "alice:admin:tok1,bob:runner:tok2,ci:runner:tok3,pm:viewer:tok4"
  * Names show up in the audit log, on runs ("started by") and in PRs/Slack ("raised by").
  */
-export function policyFromEnv(env: NodeJS.ProcessEnv = process.env): AccessPolicy {
+export function policyFromEnv(env: NodeJS.ProcessEnv = process.env, sessions: SessionStore = new SessionStore()): AccessPolicy {
   const extra = (env.TF_ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
   const list: (Principal & { token: string })[] = [];
   const add = (name: string, role: Role, token: string | undefined) => {
@@ -77,8 +156,9 @@ export function policyFromEnv(env: NodeJS.ProcessEnv = process.env): AccessPolic
     add(name, role as Role, token);
   }
   return {
-    tokens: list.map((p) => ({ ...p, session: sessionValue(p.token) })),
+    tokens: list.map((p) => ({ ...p, fp: tokenFingerprint(p.token) })),
     allowedHosts: [...LOCAL_HOSTS, ...extra],
+    sessions,
   };
 }
 
@@ -118,11 +198,6 @@ export function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-/** Session cookie value: HMAC of the token, so the raw token never sits in the cookie jar. */
-export function sessionValue(token: string): string {
-  return crypto.createHmac('sha256', token).update('testforge-session-v1').digest('base64url');
-}
-
 export function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (header ?? '').split(';')) {
@@ -134,10 +209,16 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-/** Finds the principal for a raw token (login form / Bearer). */
-export function principalForToken(token: string, policy: AccessPolicy): Principal | null {
+/** The token entry for a raw token (login form / Bearer). */
+export function tokenEntryFor(token: string, policy: AccessPolicy): TokenEntry | null {
   let found: TokenEntry | null = null;
   for (const t of policy.tokens) if (safeEqual(token, t.token)) found = t; // no early exit: constant work
+  return found;
+}
+
+/** Finds the principal for a raw token (login form / Bearer). */
+export function principalForToken(token: string, policy: AccessPolicy): Principal | null {
+  const found = tokenEntryFor(token, policy);
   return found ? { name: found.name, role: found.role } : null;
 }
 
@@ -148,9 +229,7 @@ export function identify(req: Pick<IncomingMessage, 'headers'>, policy: AccessPo
   if (auth.startsWith('Bearer ')) return principalForToken(auth.slice(7).trim(), policy);
   const cookie = parseCookies(req.headers.cookie)[SESSION_COOKIE];
   if (!cookie) return null;
-  let found: TokenEntry | null = null;
-  for (const t of policy.tokens) if (safeEqual(cookie, t.session)) found = t;
-  return found ? { name: found.name, role: found.role } : null;
+  return policy.sessions.resolve(cookie, policy.tokens);
 }
 
 /** Kept for callers that only need yes/no. */
@@ -186,6 +265,9 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   // QA agents: runners create, edit, schedule, run and delete them.
   // AI providers: generating a spec is a runner action; configuring/testing providers stays admin.
   ['POST', /^\/api\/ai\/generate$/, 'run'],
+  // Test plans from PRD/FRD/BRD: runners generate and delete; everyone can read and export.
+  ['POST', /^\/api\/testplans\/(upload|text)$/, 'run'],
+  ['DELETE', /^\/api\/testplans\/tp_[a-f0-9]{10}$/, 'run'],
   ['POST', /^\/api\/agents$/, 'run'],
   ['PATCH', /^\/api\/agents\/agt_[a-f0-9]+$/, 'run'],
   ['DELETE', /^\/api\/agents\/agt_[a-f0-9]+$/, 'run'],

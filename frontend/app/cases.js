@@ -1,8 +1,20 @@
 import { $, $$, api, BADGE, copyText, esc, hydrateShell, modal, requires, toast } from './core.js';
 import { importStoriesFlow } from './trackers.js';
+import { openTestPlanFlow } from './testplans.js';
 
 const headerSubtitle = $('main > header h1').nextElementSibling;
 const headerRight = $('main > header').lastElementChild;
+// The Stitch header is a fixed h-14 row sized for two badges; with the action buttons it must wrap
+// to a second row on narrower screens instead of squeezing labels onto three lines.
+{
+  const header = $('main > header');
+  header.classList.replace('h-14', 'min-h-14');
+  header.classList.add('flex-wrap', 'py-gutter-sm');
+  header.firstElementChild.classList.add('shrink-0');
+  $('main > header h1').classList.add('whitespace-nowrap');
+  headerRight.classList.add('flex-wrap', 'justify-end');
+  for (const badge of headerRight.children) badge.classList.add('whitespace-nowrap');
+}
 const filter = $('#spec-filter');
 const tree = filter.closest('section').querySelector('div.flex.flex-col.gap-gutter-xs');
 const specId = $('#spec-id');
@@ -25,7 +37,7 @@ const primaryCls = 'inline-flex items-center gap-gutter-xs px-gutter-md py-1 rou
 function headerButton(label, icon, cls = btnCls) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = cls;
+  b.className = `${cls} whitespace-nowrap shrink-0`;
   b.innerHTML = `<span class="material-symbols-outlined text-[16px]" aria-hidden="true">${icon}</span><span>${esc(label)}</span>`;
   headerRight.prepend(b);
   return b;
@@ -36,6 +48,12 @@ const branchBtn = requires(headerButton('Story branch', 'call_split'), 'run');
 const promptBtn = headerButton('Copy AI prompt', 'content_copy');
 const importBtn = requires(headerButton('Import AI spec', 'upload_file'), 'run');
 const generateBtn = requires(headerButton('Generate with AI', 'auto_awesome', primaryCls), 'run');
+const testPlanBtn = requires(headerButton('Test plan from PRD', 'description'), 'run');
+testPlanBtn.title = 'Generate a test plan and test cases from a PRD, FRD or BRD';
+testPlanBtn.addEventListener('click', () => {
+  if (testPlanBtn.dataset.gated) return;
+  openTestPlanFlow({ onGenerateSpec: (prefill) => openGenerate(prefill) }).catch((e) => toast(e.message, 'error'));
+});
 
 /** Imported stories carry acceptance criteria: fill the dialog when the story key matches one. */
 function autofillFromStory(overlay) {
@@ -248,36 +266,45 @@ importBtn.addEventListener('click', () => {
   });
 });
 
-promptBtn.addEventListener('click', async () => {
+promptBtn.addEventListener('click', () => openPrompt());
+
+/** prefill (optional): { story, type, criteria } — e.g. a requirement handed over from a generated test plan. */
+async function openPrompt(prefill = null) {
+  const s = prefill ? null : workItems.stories[0];
   const pending = modal({
     title: 'Copy AI prompt',
     subtitle: 'Builds a prompt with the authoring contract and the live page-object API. Paste it into any AI tool, then use Import AI spec.',
     fields: [
-      { name: 'story', label: 'Story key', value: workItems.stories[0]?.key ?? '', required: true, placeholder: 'CHK-101' },
-      { name: 'sprint', label: 'Sprint', value: workItems.stories[0]?.sprint?.replace('sprint-', '') ?? '', placeholder: '24' },
-      { name: 'epic', label: 'Epic key', value: workItems.stories[0]?.epic ?? '', placeholder: 'CHK-12' },
-      { name: 'type', label: 'Primary test type', type: 'select', value: 'regression', options: typeOptions },
-      { name: 'criteria', label: 'Acceptance criteria / scenario', type: 'textarea', rows: 6, required: true, placeholder: 'Given a cart with Pro Annual Plan, when SAVE20 is applied, then the total is $79.20…' },
+      { name: 'story', label: 'Story key', value: prefill?.story ?? s?.key ?? '', required: true, placeholder: 'CHK-101' },
+      { name: 'sprint', label: 'Sprint', value: s?.sprint?.replace('sprint-', '') ?? '', placeholder: '24' },
+      { name: 'epic', label: 'Epic key', value: s?.epic ?? '', placeholder: 'CHK-12' },
+      { name: 'type', label: 'Primary test type', type: 'select', value: prefill?.type ?? 'regression', options: typeOptions },
+      { name: 'criteria', label: 'Acceptance criteria / scenario', type: 'textarea', rows: 6, required: true, value: prefill?.criteria ?? '', placeholder: 'Given a cart with Pro Annual Plan, when SAVE20 is applied, then the total is $79.20…' },
     ],
     submitLabel: 'Copy prompt',
   });
-  autofillFromStory(lastOverlay());
+  if (!prefill) autofillFromStory(lastOverlay());
   const out = await pending;
   if (!out) return;
   const { prompt } = await api(`/ai/prompt?${new URLSearchParams({ story: out.story, sprint: out.sprint, epic: out.epic, type: out.type, criteria: out.criteria })}`);
   toast((await copyText(prompt)) ? `Prompt copied (${prompt.length.toLocaleString()} chars). Paste it into your AI tool.` : 'Clipboard blocked by the browser', 'success');
-});
+}
 
 // ── Generate with a configured AI provider (Claude, Copilot, Gemini, Grok) ──
-generateBtn.addEventListener('click', async () => {
-  if (generateBtn.dataset.gated) return;
+generateBtn.addEventListener('click', () => { if (!generateBtn.dataset.gated) openGenerate(); });
+
+async function openGenerate(prefill = null) {
   const providers = await api('/ai/providers').catch(() => []);
   const ready = providers.filter((p) => p.ready);
   if (!ready.length) {
+    if (prefill) {
+      toast('No AI provider is ready, so the requirement was put into an AI prompt instead. Paste it into any AI tool, then use Import AI spec.', 'info');
+      return openPrompt(prefill);
+    }
     return toast(`No AI provider is ready. An admin enables Claude, GitHub Copilot, Gemini or Grok under Environments & CI → Integrations and adds its API key under Secrets.\nYou can still use Copy AI prompt with any AI tool.`, 'error');
   }
   const def = ready.find((p) => p.isDefault) ?? ready[0];
-  const s = workItems.stories[0];
+  const s = prefill ? { key: prefill.story } : workItems.stories[0];
   const pending = modal({
     title: 'Generate a spec with AI',
     subtitle: 'The provider gets the authoring contract and the live page-object API. The result is validated (guardrails, tsc, playwright --list); on errors it gets up to two repair turns. Nothing is saved unless it passes.',
@@ -286,9 +313,9 @@ generateBtn.addEventListener('click', async () => {
       { name: 'story', label: 'Story key', value: s?.key ?? '', required: true, placeholder: 'CHK-101' },
       { name: 'sprint', label: 'Sprint', value: s?.sprint?.replace('sprint-', '') ?? '', placeholder: '24' },
       { name: 'epic', label: 'Epic key', value: s?.epic ?? '', placeholder: 'CHK-12' },
-      { name: 'type', label: 'Primary test type', type: 'select', value: 'regression', options: typeOptions },
-      { name: 'name', label: 'File name (kebab-case)', required: true, placeholder: 'promo-codes' },
-      { name: 'criteria', label: 'Acceptance criteria / scenario', type: 'textarea', rows: 6, required: true, placeholder: 'Given a cart with Pro Annual Plan, when SAVE20 is applied, then the total is $79.20…' },
+      { name: 'type', label: 'Primary test type', type: 'select', value: prefill?.type ?? 'regression', options: typeOptions },
+      { name: 'name', label: 'File name (kebab-case)', required: true, value: prefill?.name ?? '', placeholder: 'promo-codes' },
+      { name: 'criteria', label: 'Acceptance criteria / scenario', type: 'textarea', rows: 6, required: true, value: prefill?.criteria ?? '', placeholder: 'Given a cart with Pro Annual Plan, when SAVE20 is applied, then the total is $79.20…' },
       { name: 'overwrite', label: 'Replace the file if it already exists', type: 'checkbox' },
     ],
     submitLabel: 'Generate & validate',
@@ -308,7 +335,7 @@ generateBtn.addEventListener('click', async () => {
       }
     },
   });
-  autofillFromStory(lastOverlay());
+  if (!prefill) autofillFromStory(lastOverlay());
   const out = await pending;
   if (!out) return;
   const warn = out.issues.filter((i) => i.level === 'warning').length;
@@ -316,7 +343,7 @@ generateBtn.addEventListener('click', async () => {
   await reload();
   filter.value = `@story-${out.file.split('/')[2]}`;
   renderTree();
-});
+}
 
 // ── Story branches & pull requests (PR-only) ───────────────────────
 branchBtn.addEventListener('click', async () => {

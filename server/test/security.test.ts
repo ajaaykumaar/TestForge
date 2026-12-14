@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  can, checkRequest, hostAllowed, identify, originAllowed, policyFromEnv, requiredPermission, SESSION_COOKIE, sessionValue,
+  can, checkRequest, hostAllowed, identify, originAllowed, policyFromEnv, requiredPermission, SESSION_COOKIE, SESSION_IDLE_MS, SESSION_TTL_MS, SessionStore, tokenFingerprint, type SessionRecord,
 } from '../src/lib/security';
 
 const open = policyFromEnv({});
@@ -58,7 +58,8 @@ describe('token configuration', () => {
 describe('identity', () => {
   it('maps bearer tokens and session cookies to the right user', () => {
     assert.deepEqual(identify({ headers: { authorization: 'Bearer bob-token-00001' } }, team), { name: 'bob', role: 'runner' });
-    assert.deepEqual(identify({ headers: { cookie: `x=1; ${SESSION_COOKIE}=${sessionValue('pm-token-000001')}` } }, team), { name: 'pm', role: 'viewer' });
+    const sid = team.sessions.create({ fp: tokenFingerprint('pm-token-000001') });
+    assert.deepEqual(identify({ headers: { cookie: `x=1; ${SESSION_COOKIE}=${sid}` } }, team), { name: 'pm', role: 'viewer' });
   });
   it('rejects unknown tokens and raw tokens in the cookie', () => {
     assert.equal(identify({ headers: { authorization: 'Bearer nope-nope-nope' } }, team), null);
@@ -137,5 +138,59 @@ describe('checkRequest with roles', () => {
   it('rebinding hosts get 421', () => {
     const v = checkRequest({ method: 'GET', path: '/api/runs', headers: H({ host: 'attacker.example' }) }, open);
     assert.equal(!v.ok && v.status, 421);
+  });
+});
+
+describe('UI sessions (AUTH-011)', () => {
+  const setup = () => {
+    let now = 1_000_000;
+    let saved: SessionRecord[] = [];
+    const store = new SessionStore([], (r) => { saved = r; }, () => now);
+    const policy = policyFromEnv(teamEnv, store);
+    const cookie = (sid: string) => ({ headers: { cookie: `${SESSION_COOKIE}=${sid}` } });
+    return { policy, store, cookie, saved: () => saved, tick: (ms: number) => { now += ms; } };
+  };
+  const bobFp = tokenFingerprint('bob-token-00001');
+
+  it('session ids are random and differ per sign-in, and never contain the token', () => {
+    const { store } = setup();
+    const a = store.create({ fp: bobFp });
+    const b = store.create({ fp: bobFp });
+    assert.notEqual(a, b);
+    assert.match(a, /^[A-Za-z0-9_-]{43}$/);
+    assert.ok(!a.includes('bob-token'));
+  });
+  it('sign-out revokes the session: the same cookie stops working', () => {
+    const { policy, store, cookie } = setup();
+    const sid = store.create({ fp: bobFp });
+    assert.deepEqual(identify(cookie(sid), policy), { name: 'bob', role: 'runner' });
+    assert.equal(store.revoke(sid), true);
+    assert.equal(identify(cookie(sid), policy), null);
+    assert.equal(store.revoke(sid), false);
+  });
+  it('expires after the idle limit and after the absolute lifetime', () => {
+    const { policy, store, cookie, tick } = setup();
+    const idle = store.create({ fp: bobFp });
+    tick(SESSION_IDLE_MS + 1);
+    assert.equal(identify(cookie(idle), policy), null);
+    const busy = store.create({ fp: bobFp });
+    for (let used = 0; used < SESSION_TTL_MS; used += SESSION_IDLE_MS / 2) { assert.ok(identify(cookie(busy), policy)); tick(SESSION_IDLE_MS / 2); }
+    tick(1);
+    assert.equal(identify(cookie(busy), policy), null, 'kept alive by use, still ends at the absolute limit');
+  });
+  it('a session dies when its token is removed from the configuration', () => {
+    const { store, cookie } = setup();
+    const sid = store.create({ fp: bobFp });
+    const withoutBob = policyFromEnv({ ...teamEnv, TF_ACCESS_TOKENS: 'alice:admin:alice-token-0001' }, store);
+    assert.equal(identify(cookie(sid), withoutBob), null);
+  });
+  it('persists only hashes and restores them after a restart', () => {
+    const { store, saved } = setup();
+    const sid = store.create({ fp: bobFp });
+    const json = JSON.stringify(saved());
+    assert.ok(!json.includes(sid) && !json.includes('bob-token'));
+    const restarted = policyFromEnv(teamEnv, new SessionStore(JSON.parse(json), undefined, () => 1_000_000));
+    assert.deepEqual(identify({ headers: { cookie: `${SESSION_COOKIE}=${sid}` } }, restarted), { name: 'bob', role: 'runner' });
+    assert.equal(new SessionStore([{ idHash: 'x', fp: 1 }, 'junk', null]).size, 0, 'malformed records are dropped');
   });
 });

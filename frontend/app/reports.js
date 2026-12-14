@@ -41,8 +41,8 @@ retestBtn.addEventListener('click', async () => {
 
 function renderCards() {
   const r = report;
-  subtitle.textContent = `${r.run.id} · ${r.run.label} · ${r.run.env.name}`;
-  if (r.run.reportUrl) { reportLink.href = r.run.reportUrl; reportLink.hidden = false; }
+  subtitle.textContent = r.run ? `${r.run.id} · ${r.run.label} · ${r.run.env.name}` : 'No finished runs yet';
+  if (r.run?.reportUrl) { reportLink.href = r.run.reportUrl; reportLink.hidden = false; }
   retestBtn.hidden = !r.realFailures.length;
   retestBtn.title = `Re-run the ${r.realFailures.length} failed test(s) once, without retries`;
 
@@ -51,6 +51,16 @@ function renderCards() {
   setBadge($('header span', realCard), r.realFailures.length ? 'BLOCKING' : 'CLEAR', r.realFailures.length ? BADGE.fail : BADGE.pass);
   realCard.style.cursor = r.realFailures.length ? 'pointer' : '';
   realCard.title = r.realFailures.map((t) => `[${t.project}] ${t.title}: ${t.error ?? t.classification}`).join('\n');
+  // Keyboard and screen-reader access to the failure list (it was mouse-only).
+  if (r.realFailures.length) {
+    realCard.setAttribute('role', 'button');
+    realCard.tabIndex = 0;
+    realCard.setAttribute('aria-label', `Real failures: ${r.realFailures.length}. Open the list`);
+  } else {
+    realCard.removeAttribute('role');
+    realCard.removeAttribute('tabindex');
+    realCard.removeAttribute('aria-label');
+  }
 
   $('p.text-headline-lg', flakyCard).textContent = String(r.flaky.length);
   $$('p', flakyCard)[1].textContent = r.flaky.length ? 'Passed on retry' : 'No flaky tests';
@@ -98,23 +108,42 @@ function imgOrEmpty(url, alt, extra = '') {
   return url ? `<img src="${url}" alt="${alt}" class="w-full rounded border border-outline-variant ${extra}">` : `<div class="p-gutter-md rounded bg-surface border border-outline-variant font-mono text-mono-sm text-on-surface-variant">${alt}: not captured</div>`;
 }
 
+/** The design styles these buttons as always-active; show disabled ones as disabled. */
+function dimDisabled() {
+  for (const b of [flagBtn, approveBtn, overlay]) {
+    const off = b.disabled && !b.dataset.gated;
+    b.style.opacity = off ? '0.45' : '';
+    b.style.cursor = off ? 'not-allowed' : '';
+  }
+}
+
 function renderVisual() {
   const list = report.visual;
   const failed = list.filter((v) => v.diff || v.actual);
   const pick = failed[visualIdx % Math.max(1, failed.length)];
   if (!list.length) {
-    vHeaderText.textContent = 'No @visual tests in this run';
+    // Never leave the design's sample comparison on screen: it reads as a real diff.
+    vHeaderText.textContent = report.run ? 'No @visual tests in this run' : 'No finished runs yet';
+    const empty = '<div class="p-gutter-md rounded bg-surface border border-outline-variant font-mono text-mono-sm text-on-surface-variant">No snapshot captured</div>';
+    leftPane.lastElementChild.innerHTML = empty;
+    rightPane.lastElementChild.innerHTML = empty;
+    rightLabel.textContent = 'NO DATA';
+    overlay.disabled = true;
     flagBtn.disabled = approveBtn.disabled = true;
+    dimDisabled();
     return;
   }
+  overlay.disabled = false;
   if (!pick) {
     vHeaderText.textContent = `${list.length} snapshot assertion(s) · 0.0% pixel delta · all match baseline`;
     leftPane.lastElementChild.innerHTML = `<div class="font-mono text-mono-sm text-on-success-container">✓ ${list.map((v) => esc(`${v.project} · ${v.title}`)).join('<br>✓ ')}</div>`;
     rightPane.lastElementChild.innerHTML = '';
     rightLabel.textContent = 'NO DIFFS';
     approveBtn.disabled = flagBtn.disabled = true;
+    dimDisabled();
     return;
   }
+  dimDisabled();
   const delta = pick.message?.match(/([\d.]+)\s*%|(\d+) pixels/);
   vHeaderText.textContent = `${pick.title} · ${pick.project} · ${delta ? delta[0] + ' delta' : 'snapshot mismatch'}${failed.length > 1 ? ` · ${visualIdx % failed.length + 1}/${failed.length} (click title for next)` : ''}`;
   vHeaderText.style.cursor = failed.length > 1 ? 'pointer' : '';
@@ -238,12 +267,29 @@ realCard.addEventListener('click', () => {
     extra: `<div class="flex flex-col gap-gutter-xs font-mono text-mono-sm">${report.realFailures.map((t) => `<a class="p-gutter-sm rounded bg-surface-container-low border border-error/40 text-on-error-container hover:border-error" href="../live-execution-trace/LiveExecutionTrace.html?run=${esc(report.run.id)}&test=${esc(t.id)}">[${esc(t.project)}] ${esc(t.title)} · ${esc(t.classification)}<br><span class="text-on-surface-variant">${esc(t.error ?? '')}</span></a>`).join('')}</div>`,
   }).then((v) => { if (v) location.href = `../live-execution-trace/LiveExecutionTrace.html?run=${report.run.id}`; });
 });
+realCard.addEventListener('keydown', (e) => {
+  if (!report?.realFailures.length || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  realCard.click();
+});
+
+/** Shown when no run has finished: zeroes every card instead of leaving the design's sample numbers. */
+const EMPTY_REPORT = { run: null, realFailures: [], flaky: [], coverage: [], visual: [], vitals: null, a11y: [], a11yAudits: 0, maxRetries: 0 };
 
 async function init() {
   hydrateShell();
   let id = qs('run');
   if (!id) id = (await api('/runs/latest?finished=1').catch(() => null))?.id;
-  if (!id) { subtitle.textContent = 'No finished runs yet'; return; }
+  if (!id) {
+    report = EMPTY_REPORT;
+    renderCards();
+    renderVisual();
+    renderVitals();
+    renderA11y();
+    quarantineBadge.textContent = '0 FLAKY';
+    quarantineBtn.disabled = true;
+    return;
+  }
   report = await api(`/runs/${encodeURIComponent(id)}/report`);
   history.replaceState(null, '', `?run=${id}`);
   renderCards();
