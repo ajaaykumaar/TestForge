@@ -227,9 +227,13 @@ adminApp.use(app);
 const adminServer = config.adminPort && config.adminPort !== config.port ? http.createServer(adminApp) : null;
 // AI generation (model call + up to 3 validate/repair rounds) can outlast Node's 5-minute default.
 server.requestTimeout = 20 * 60_000;
+hub.setAccess({
+  canSee: (c, projectId) => !c.principal || users.canAccess(c.principal as Principal, projectId),
+  projectOfRun: (runId) => { const r = runs.get(runId); return r ? runProject(r) : undefined; },
+});
 hub.attach(server, (req) => {
   const v = checkRequest({ method: 'GET', path: '/ws', headers: req.headers }, policy, true);
-  return v.ok ? { ok: true } : { ok: false, status: v.status };
+  return v.ok ? { ok: true, ctx: { principal: v.principal } } : { ok: false, status: v.status };
 });
 reschedule();
 try { migrateSeedFeatures(); } catch (e) { console.warn('[testcases] seed migration:', (e as Error).message); }

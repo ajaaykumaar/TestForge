@@ -485,7 +485,7 @@ private spawn(run: RunRec) {
   }
 
   private broadcastSummary(run: RunRec) {
-    hub.global({ type: 'run:summary', run: runSummary(run) });
+    hub.global({ type: 'run:summary', run: runSummary(run) }, runProject(run));
   }
 
   private flushDirty() {

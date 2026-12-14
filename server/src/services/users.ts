@@ -203,7 +203,7 @@ class Users {
     if (!p) return false;
     if (!p.id || p.role === 'admin') return true;
     const u = this.get(p.id);
-    return !!u && (u.projects.includes('*') || u.projects.includes(projectId));
+    return !!u && !u.disabled && (u.projects.includes('*') || u.projects.includes(projectId));
   }
 
   private cleanProjects(v: unknown): string[] {

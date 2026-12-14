@@ -411,7 +411,9 @@ class AgentService {
   }
 
   private broadcast(exec?: AgentExecution) {
-    hub.global({ type: 'agent:update', ...(exec ? { execution: exec } : {}) });
+    const projectId = exec ? agentStore.get().agents.find((a) => a.id === exec.agentId)?.projectId : undefined;
+    // Project agents stream only to that project's people; a list refresh without an execution is harmless.
+    hub.global({ type: 'agent:update', ...(exec ? { execution: exec } : {}) }, projectId);
   }
 }
 
