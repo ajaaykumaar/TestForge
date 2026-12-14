@@ -122,7 +122,7 @@ async function agentDialog(cat, a) {
   const p = state.project;
   const mobile = cat.mobile;
   const platform = p.platforms[0];
-  const [envs, lab] = await Promise.all([mobile ? [] : api('/environments').catch(() => []), mobile ? api('/devices/lab').catch(() => ({ targets: [], builds: [] })) : null]);
+  const [envs, lab, perfTests] = await Promise.all([mobile ? [] : api('/environments').catch(() => []), mobile ? api('/devices/lab').catch(() => ({ targets: [], builds: [] })) : null, api(pp('/perf/tests')).catch(() => [])]);
   const targets = mobile ? (lab.targets ?? []).filter((t) => t.platform === platform) : [];
   const builds = mobile ? (lab.builds ?? []).filter((b) => b.platform === platform) : [];
   const v = a ?? { name: '', description: '', suites: cat.types.includes('smoke') ? ['smoke'] : cat.types.slice(0, 1), browsers: ['chromium'], checks: ['preflight', 'triage', 'gates'], gates: { minPassRate: 100, maxFailures: 0, maxFlaky: 3, maxDurationMin: 0 }, workers: 2, retries: 1, envId: '', schedule: { enabled: false, cron: '0 2 * * *', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, scope: {} };
@@ -140,13 +140,18 @@ async function agentDialog(cat, a) {
         : html`<div class="field"><label>Target</label><select class="select" name="envId"><option value="">Project URL · ${p.baseUrl || 'not set'}</option>${envs.map((e) => html`<option value="${e.id}" ${v.envId === e.id ? 'selected' : ''}>${e.name} · ${e.baseURL}</option>`)}</select></div>
           <div class="field" style="grid-column:1/-1"><span class="label">Browsers *</span><div class="row wrap gap-md">${cat.browsers.map((b) => html`<label class="check"><input type="checkbox" name="browsers[]" value="${b}" ${v.browsers.includes(b) ? 'checked' : ''}> ${BROWSER_LABEL[b] ?? b}</label>`)}</div></div>`}
         <div class="field" style="grid-column:1/-1"><span class="label">Pipeline</span><div class="row wrap gap-md">${cat.checks.filter((c) => c.id !== 'freshAuth').map((c) => html`<label class="check" title="${c.description}"><input type="checkbox" name="checks[]" value="${c.id}" ${v.checks.includes(c.id) ? 'checked' : ''}> ${c.label}</label>`)}</div></div>
+        <div class="field" style="grid-column:1/-1" data-perf-pick><span class="label">Performance tests <span class="muted">(run by the Performance step)</span></span><div class="row wrap gap-md">${perfTests.length ? perfTests.map((t) => html`<label class="check"><input type="checkbox" name="perfTests[]" value="${t.id}" ${v.perfTests?.includes(t.id) ? 'checked' : ''}> ${t.name} <span class="muted label-sm">${t.tool === 'k6' ? 'k6' : 'JMeter'}</span></label>`) : html`<span class="muted body-sm">No performance tests yet. Add them under Quality › Performance.</span>`}</div></div>
         <div class="field"><label>Minimum pass rate %</label><input class="input" type="number" min="0" max="100" name="minPassRate" value="${v.gates.minPassRate}"></div>
         <div class="field"><label>Max failures · max flaky</label><div class="row gap-sm"><input class="input" type="number" min="0" name="maxFailures" value="${v.gates.maxFailures}"><input class="input" type="number" min="0" name="maxFlaky" value="${v.gates.maxFlaky}"></div></div>
         <div class="field"><label>Workers · retries</label><div class="row gap-sm"><input class="input" type="number" min="1" name="workers" value="${v.workers}"><input class="input" type="number" min="0" max="5" name="retries" value="${v.retries}"></div></div>
         <div class="field"><label>Schedule</label><div class="row gap-sm"><label class="switch" title="Run on a schedule"><input type="checkbox" name="schedEnabled" ${v.schedule.enabled ? 'checked' : ''}><span></span></label>
           <select class="select" name="cron">${CRON_PRESETS.map(([c, l]) => html`<option value="${c}" ${v.schedule.cron === c ? 'selected' : ''}>${l}</option>`)}${CRON_PRESETS.some((c) => c[0] === v.schedule.cron) ? '' : html`<option value="${v.schedule.cron}" selected>${v.schedule.cron}</option>`}</select></div><span class="hint">Custom cron and time zone: Schedules tab.</span></div>
       </div>`,
-    onMount: (form) => $$('[data-tpl]', form).forEach((b) => b.addEventListener('click', () => {
+    onMount: (form) => {
+      const perfBox = $('[name="checks[]"][value="perf"]', form);
+      const syncPerf = () => { $('[data-perf-pick]', form).hidden = !perfBox?.checked; };
+      perfBox?.addEventListener('change', syncPerf); syncPerf();
+      $$('[data-tpl]', form).forEach((b) => b.addEventListener('click', () => {
       const t = tpl.find((x) => x.id === b.dataset.tpl);
       form.elements.name.value = t.name; form.elements.description.value = t.description;
       $$('[name="suites[]"]', form).forEach((c) => { c.checked = t.suites.includes(c.value); });
@@ -154,11 +159,14 @@ async function agentDialog(cat, a) {
       $$('[name="checks[]"]', form).forEach((c) => { c.checked = t.checks.includes(c.value); });
       form.elements.minPassRate.value = t.gates.minPassRate; form.elements.maxFailures.value = t.gates.maxFailures; form.elements.maxFlaky.value = t.gates.maxFlaky;
       form.elements.cron.value = t.schedule.cron;
-    })),
+      syncPerf();
+    }));
+    },
     onSubmit: async (f) => {
       if (!f.name?.trim()) throw new Error('Name is required.');
       const body = {
         name: f.name.trim(), description: f.description, suites: f.suites ?? [], browsers: f.browsers ?? [], checks: f.checks ?? [],
+        perfTests: f.perfTests ?? [],
         scope: { grep: f.grep?.trim() || '' }, envId: f.envId || '', workers: Number(f.workers), retries: Number(f.retries),
         gates: { minPassRate: Number(f.minPassRate), maxFailures: Number(f.maxFailures), maxFlaky: Number(f.maxFlaky), maxDurationMin: v.gates.maxDurationMin ?? 0 },
         schedule: { enabled: !!f.schedEnabled, cron: f.cron, timezone: v.schedule.timezone || 'UTC' },

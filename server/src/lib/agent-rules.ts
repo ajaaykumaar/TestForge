@@ -12,6 +12,7 @@ export const PIPELINE_CHECKS = {
   preflight: 'Probe the environment is reachable before testing',
   freshAuth: 'Re-create signed-in sessions (storageState) before the suites',
   triage: 'Re-run failed tests once in isolation to separate flaky from real failures',
+  perf: 'Run the selected performance tests (k6 / JMeter); a crossed threshold fails the agent',
   gates: 'Evaluate quality gates (pass rate, failures, flaky, duration)',
   notify: 'Post the verdict to Slack (secret SLACK_WEBHOOK_URL)',
 } as const;
@@ -44,6 +45,8 @@ export interface AgentSpec {
   retries: number;
   schedule: AgentSchedule;
   template?: string;
+  /** Performance tests the `perf` step runs (project agents). */
+  perfTests?: string[];
 }
 
 export const DEFAULT_GATES: Gates = { minPassRate: 100, maxFailures: 0, maxFlaky: 3, maxDurationMin: 0 };
@@ -52,7 +55,8 @@ export const MIN_SCHEDULE_GAP_MS = 5 * 60_000;
 
 export interface AgentTemplate extends Omit<AgentSpec, 'enabled' | 'envId' | 'scope' | 'workers' | 'retries'> { id: string }
 
-const ALL_CHECKS: PipelineCheck[] = [...CHECK_ORDER];
+// Templates leave out `perf`: it needs performance tests picked per project.
+const ALL_CHECKS: PipelineCheck[] = CHECK_ORDER.filter((c) => c !== 'perf');
 export const TEMPLATES: AgentTemplate[] = [
   {
     id: 'release-readiness', name: 'Release Readiness', description: 'Every suite on every browser with strict gates. Run before a release.',
@@ -131,7 +135,7 @@ export function checkSchedule(cron: string, timezone = 'UTC') {
  * Validates and normalises agent input. `base` supplies values for fields the input omits (edits).
  * `envExists` guards against unknown environments; `maxWorkers` caps parallelism.
  */
-export function normaliseAgent(input: Record<string, any>, opts: { envExists: (id: string) => boolean; maxWorkers: number; base?: AgentSpec; project?: { types: string[]; mobile: boolean } }): AgentSpec {
+export function normaliseAgent(input: Record<string, any>, opts: { envExists: (id: string) => boolean; maxWorkers: number; base?: AgentSpec; project?: { types: string[]; mobile: boolean }; perfExists?: (id: string) => boolean }): AgentSpec {
   const proj = opts.project;
   const b = opts.base;
   const v = { ...(b ?? {}), ...(input ?? {}) } as Record<string, any>;
@@ -176,6 +180,14 @@ export function normaliseAgent(input: Record<string, any>, opts: { envExists: (i
   if (schedule.enabled && !schedule.cron) throw new Error('Enter a cron expression to schedule the agent');
   if (schedule.cron) checkSchedule(schedule.cron, schedule.timezone);
 
+  const perfIn = Array.isArray(v.perfTests) ? v.perfTests : String(v.perfTests ?? '').split(/[\s,]+/);
+  const perfTests = [...new Set(perfIn.map((x: unknown) => String(x).trim()).filter(Boolean))] as string[];
+  if (perfTests.length > 10) throw new Error('At most 10 performance tests per agent');
+  const unknownPerf = perfTests.find((x) => !/^perf_[a-f0-9]{8}$/.test(x) || (opts.perfExists && !opts.perfExists(x)));
+  if (unknownPerf) throw new Error(`Unknown performance test "${unknownPerf}"`);
+  if (checks.includes('perf') && !proj) throw new Error('The performance step is for project agents');
+  if (checks.includes('perf') && !perfTests.length) throw new Error('Pick at least one performance test for the Performance step');
+
   return {
     name, description, enabled: v.enabled !== false && v.enabled !== 'false', envId, suites, browsers,
     scope: { ...(grep ? { grep } : {}), ...(files.length ? { files } : {}) },
@@ -184,6 +196,7 @@ export function normaliseAgent(input: Record<string, any>, opts: { envExists: (i
     retries: int(v.retries, 0, 5, 1),
     schedule,
     ...(v.template ? { template: String(v.template).slice(0, 40) } : {}),
+    ...(checks.includes('perf') ? { perfTests } : {}),
   };
 }
 

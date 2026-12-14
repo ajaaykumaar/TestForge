@@ -105,7 +105,7 @@ An agent is a saved test pass for a project, for example "smoke every hour" or "
 
 - **What it runs:**
   - **Scope:** types of testing, optional tag filter, browsers or devices.
-  - **Pipeline:** preflight, run, triage (failed cases are re-run once to separate flaky from real failures), quality gates.
+  - **Pipeline:** preflight, run, triage (failed cases are re-run once to separate flaky from real failures), performance tests, quality gates.
   - **Schedule:** a cron expression and time zone.
 - **Controls:** enable and disable it, run it now, abort it, and see each execution's pipeline live.
 
@@ -117,6 +117,28 @@ The explorer is a seeded crawler and form fuzzer. It can run signed out, as a cu
 - **Seeds:** a session can be replayed with its seed.
 - **Read-only environments** never get destructive actions.
 - **Findings** become defects with one click.
+
+### Performance testing
+
+*Quality › Performance* holds the project's load tests. Each one is a **k6** script or a **JMeter** plan saved under `framework/projects/<id>/perf`, so it goes out with the project's pull requests.
+
+- **Creating a test:**
+  - generate a k6 script from the project's API test cases (their "I send a GET request to …" steps);
+  - upload a k6 script (`.js`) or a JMeter plan (`.jmx`);
+  - or start from a template.
+- **Load:** virtual users, duration and ramp-up. They reach k6 as `TF_VUS`, `TF_DURATION` and `TF_RAMP_UP`, and JMeter as `-Jthreads`, `-Jduration` and `-Jrampup`. The target reaches k6 as `BASE_URL`, and JMeter as `-Jprotocol`, `-Jhost`, `-Jport` and `-Jbase_path`.
+- **Thresholds:** p95 response time, error rate and minimum throughput. A crossed threshold fails the run. A k6 script's own thresholds count too.
+- **Results:** for each run TestForge shows:
+  - the percentiles, the error rate and the throughput;
+  - statistics for each request;
+  - throughput and response time over the run;
+  - the tool's own HTML report (the k6 dashboard or the JMeter dashboard).
+
+  The test's page charts the p95 and the error rate across runs.
+- **Runs:** load tests run one at a time. A QA agent's **Performance** step runs the tests you pick after the functional suites.
+- **Tools:** *Infrastructure › Test tools* shows whether k6, Java and JMeter were found on the server. The Docker image includes all three. Elsewhere, set `TF_K6_PATH`, `TF_JAVA_PATH` (or `JAVA_HOME`) and `TF_JMETER_HOME`.
+
+A JMeter plan can contain Groovy code, so uploading and editing performance tests needs the QA engineer role, the same role that edits step definitions.
 
 ## Admin console (port 4001)
 
@@ -221,6 +243,7 @@ docker compose up --build
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |
 | `TF_AI_EXTRA_HOSTS`, `TF_TRACKER_EXTRA_HOSTS` | Extra allowed hosts for AI endpoints and Jira Data Center. |
+| `TF_K6_PATH`, `TF_JAVA_PATH`, `TF_JMETER_HOME` | Where k6, Java and JMeter are, when they are not on the `PATH` (the Docker image sets them up). |
 | `TESTFORGE_URL`, `TESTFORGE_TOKEN` | MCP server → control plane. |
 
 ## Tests

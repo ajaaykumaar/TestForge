@@ -58,6 +58,21 @@ test.describe('QA workspace', () => {
     await expect(page.locator('#page').getByText('Not validated yet')).toHaveCount(0);
   });
 
+  test('performance testing: tools are listed and the new-test dialog switches between k6 and JMeter', async ({ page }) => {
+    const problems = watch(page);
+    await signIn(page);
+    await page.goto('/#/tools');
+    await expect(page.locator('#page tbody tr')).toHaveCount(3);
+    await page.goto('/#/performance');
+    await page.getByRole('button', { name: /New performance test/ }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New performance test' });
+    await dialog.getByRole('button', { name: 'JMeter' }).click();
+    await expect(dialog.locator('select[name=source] option[value=generate]')).toBeDisabled();
+    await expect(dialog.locator('select[name=source]')).not.toHaveValue('generate');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(problems).toEqual([]);
+  });
+
   test('API description is generated from the routers', async ({ page, request }) => {
     await signIn(page);
     const doc = await (await page.request.get('/api/openapi.json')).json();

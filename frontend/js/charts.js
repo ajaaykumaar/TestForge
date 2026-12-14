@@ -59,3 +59,33 @@ export function wireTooltips(container) {
   });
   container.addEventListener('mouseleave', () => { tip?.remove(); tip = null; });
 }
+
+/**
+ * One series over x (time or run number): 2px line, recessive grid, optional dashed limit line, a crosshair band
+ * per point with a tooltip, and a table view. rows: [{ label, value }]. A single series needs no legend: the
+ * title names it. Two measures on different scales are two charts, never a second axis.
+ */
+export function lineChart(rows, { title, unit = '', height = 140, width = 600, limit, limitLabel = 'Limit', color = 'var(--secondary)', fmt = (v) => `${v}${unit ? ` ${unit}` : ''}` } = {}) {
+  if (!rows.length) return `<div class="muted body-sm">No data yet.</div>`;
+  const W = Math.max(240, Math.round(width)), H = height, padL = 40, padR = 8, padB = 18, padT = 8;
+  const max = niceMax(Math.max(...rows.map((r) => r.value || 0), limit || 0) * 1.1);
+  const plotW = W - padL - padR, plotH = H - padB - padT;
+  const step = rows.length > 1 ? plotW / (rows.length - 1) : 0;
+  const x = (i) => padL + (rows.length > 1 ? i * step : plotW / 2);
+  const y = (v) => padT + plotH - (v / max) * plotH;
+  const grid = [0, 0.5, 1].map((f) => {
+    const gy = padT + plotH - f * plotH;
+    return `<line x1="${padL}" x2="${W - padR}" y1="${gy}" y2="${gy}" stroke="var(--outline-variant)" stroke-width="1"/><text x="${padL - 6}" y="${gy + 4}" text-anchor="end" fill="var(--on-surface-variant)" font-size="10" font-family="var(--font-mono)">${shortNum(f * max)}</text>`;
+  }).join('');
+  const line = rows.map((r, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(r.value || 0).toFixed(1)}`).join(' ');
+  const lim = limit > 0 ? `<line x1="${padL}" x2="${W - padR}" y1="${y(limit)}" y2="${y(limit)}" stroke="var(--on-surface-variant)" stroke-width="1" stroke-dasharray="4 4"/><text x="${W - padR}" y="${y(limit) - 4}" text-anchor="end" fill="var(--on-surface-variant)" font-size="10" font-family="var(--font-body)">${esc(limitLabel)} ${esc(fmt(limit))}</text>` : '';
+  const band = rows.length > 1 ? step : plotW;
+  const hits = rows.map((r, i) => {
+    const tip = `<b>${esc(r.label)}</b><div class="row" style="gap:6px"><span class="dot" style="background:${color}"></span><span class="grow">${esc(title)}</span><b class="num">${esc(fmt(r.value))}</b></div>${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}`;
+    return `<g class="hit"><line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${padT + plotH}" stroke="var(--outline)" stroke-width="1" opacity="0"/><circle cx="${x(i)}" cy="${y(r.value || 0)}" r="4" fill="${color}" stroke="var(--surface-container)" stroke-width="2" opacity="${rows.length <= 12 ? 1 : 0}"/><rect x="${Math.max(padL, x(i) - band / 2)}" y="${padT}" width="${Math.min(W - padR, x(i) + band / 2) - Math.max(padL, x(i) - band / 2)}" height="${plotH}" fill="transparent" data-tip="${esc(tip)}"/></g>`;
+  }).join('');
+  const ticks = rows.map((r, i) => (i % Math.ceil(rows.length / 6) === 0 || i === rows.length - 1 ? `<text x="${x(i)}" y="${H - 4}" text-anchor="${i === 0 && rows.length > 1 ? 'start' : i === rows.length - 1 && rows.length > 1 ? 'end' : 'middle'}" fill="var(--on-surface-variant)" font-size="10" font-family="var(--font-body)">${esc(r.label)}</text>` : '')).join('');
+  const table = `<details class="label-md muted"><summary style="cursor:pointer">Table view</summary><table class="table"><thead><tr><th></th><th>${esc(title)}</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.label)}</td><td class="num">${esc(fmt(r.value))}</td></tr>`).join('')}</tbody></table></details>`;
+  return `<div class="col gap-xs line-chart"><span class="label-md muted">${esc(title)}</span><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(title)}" style="display:block;overflow:visible;max-width:100%">${grid}${lim}<path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>${hits}${ticks}</svg>${table}</div>`;
+}
+function shortNum(v) { return v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); }

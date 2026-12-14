@@ -17,6 +17,7 @@ import { runs, type RunRec, type RunRequest } from './runs';
 import { environments, secrets } from './settings';
 import { projects, isMobile, type Project } from './projects';
 import { testCases } from './testcases';
+import { perf } from './perf';
 import { projectRunRequest, tcResults } from '../api/project-runs';
 
 export interface QaAgent extends AgentSpec {
@@ -40,7 +41,7 @@ export interface AgentExecution {
 const MAX_EXECUTIONS = 300;
 const TRIAGE_CAP = 50;
 const STEP_LABEL: Record<StepResult['check'], string> = {
-  preflight: 'Preflight', freshAuth: 'Fresh auth', suites: 'Test suites', triage: 'Triage failures', gates: 'Quality gates', notify: 'Notify',
+  preflight: 'Preflight', freshAuth: 'Fresh auth', suites: 'Test suites', triage: 'Triage failures', perf: 'Performance', gates: 'Quality gates', notify: 'Notify',
 };
 
 const agentStore = new JsonStore<{ agents: QaAgent[] }>('agents.json', () => ({ agents: [] }));
@@ -52,7 +53,7 @@ execStore.update((d) => {
 
 const jobs = new Map<string, Cron>();
 const finishListeners = new Set<(e: AgentExecution) => void>();
-const active = new Map<string, { execId: string; runId?: string; aborted: boolean }>();
+const active = new Map<string, { execId: string; runId?: string; perfRun?: { projectId: string; id: string }; aborted: boolean }>();
 
 function waitForRun(runId: string): Promise<RunRec> {
   return new Promise((resolve) => {
@@ -79,7 +80,7 @@ class AgentService {
   private projectOpts(projectId?: string) {
     if (!projectId) return {};
     const p = projects.get(projectId);
-    return { project: { types: p.testTypes, mobile: isMobile(p) } };
+    return { project: { types: p.testTypes, mobile: isMobile(p) }, perfExists: (id: string) => { try { return !!perf.test(projectId, id); } catch { return false; } } };
   }
 
   private appOf(input: Record<string, any>, projectId: string | undefined, base?: QaAgent['app']) {
@@ -194,6 +195,7 @@ class AgentService {
     if (!a) throw new Error('Agent is not running');
     a.aborted = true;
     if (a.runId) { try { runs.abort(a.runId); } catch { /* already finished */ } }
+    if (a.perfRun) { try { perf.abort(a.perfRun.projectId, a.perfRun.id); } catch { /* already finished */ } }
     return this.execution(a.execId);
   }
 
@@ -360,6 +362,29 @@ class AgentService {
       }
     }
 
+    // Performance tests run after the functional suites, one at a time, against the agent's environment.
+    let perfOk = true;
+    const ps = begin(step('perf'));
+    if (ps) {
+      const out: string[] = [];
+      for (const id of agent.perfTests ?? []) {
+        if (ctl.aborted) break;
+        let name = id;
+        try {
+          name = perf.test(p.id, id).name;
+          const r = await perf.runAndWait(p, id, exec.actor, { envId: agent.envId || undefined, trigger: `Agent · ${agent.name}`, onStart: (runId) => { ctl.perfRun = { projectId: p.id, id: runId }; } });
+          ctl.perfRun = undefined;
+          const good = r.status === 'passed';
+          perfOk &&= good;
+          out.push(`${good ? '✓' : '✗'} ${name}: ${r.metrics ? `p95 ${r.metrics.p95Ms} ms, ${r.metrics.errorRatePct}% errors, ${r.metrics.rps} req/s` : r.error ?? r.status}`);
+        } catch (e) {
+          perfOk = false;
+          out.push(`✗ ${name}: ${(e as Error).message}`);
+        }
+      }
+      end(ps, ctl.aborted ? 'skipped' : perfOk ? 'passed' : 'failed', out.join(' · ') || 'No performance tests selected');
+    }
+
     let ok: boolean;
     const gate = begin(step('gates'));
     if (gate) {
@@ -367,7 +392,8 @@ class AgentService {
       ok = results.every((g) => g.ok);
       end(gate, ok ? 'passed' : 'failed', results.map((g) => `${g.ok ? '✓' : '✗'} ${g.text}`).join(' · '));
     } else ok = triage ? triage.confirmedFailures === 0 : run.status === 'passed' || run.status === 'flaky';
-    exec.verdict = ok ? `Passed · ${counts}` : `Failed · ${counts}`;
+    ok &&= perfOk;
+    exec.verdict = `${ok ? 'Passed' : 'Failed'} · ${counts}${ps ? ` · performance ${perfOk ? 'within thresholds' : 'thresholds crossed'}` : ''}`;
     return this.finishWithNotify(agent, exec, ok, run);
   }
 

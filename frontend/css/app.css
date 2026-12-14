@@ -259,3 +259,6 @@ button.list-item.selected { background: var(--surface-high); }
 /* Fixes: programmatic focus on the page container shows no ring; callout/toast text keeps the surface ink. */
 #page:focus { outline: none; }
 .callout, .toast { color: var(--on-surface); }
+
+/* Line charts: crosshair and marker on hover */
+.line-chart .hit:hover line, .line-chart .hit:hover circle { opacity: 1; }

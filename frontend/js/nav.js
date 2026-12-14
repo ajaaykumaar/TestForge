@@ -45,6 +45,7 @@ export function buildNav(project, user, counts = {}) {
       { path: '/healing', label: 'Self-healing', icon: 'healing', count: counts.healing || undefined },
       { path: '/defects', label: 'Defects', icon: 'bug_report', count: counts.openDefects || undefined },
       { path: '/explore', label: 'Exploratory testing', icon: 'travel_explore' },
+      { path: '/performance', label: 'Performance', icon: 'speed' },
     ] },
     { id: 'insights', title: 'Insights', items: [
       { path: '/reports', label: 'Reports & coverage', icon: 'insights' },
@@ -57,6 +58,7 @@ export function buildNav(project, user, counts = {}) {
     ] },
     { id: 'infra', title: 'Infrastructure', items: [
       { path: '/environments', label: 'Environments & secrets', icon: 'dns' },
+      { path: '/tools', label: 'Test tools', icon: 'construction' },
       ...(has('android') || has('ios') ? [{ path: '/device-lab', label: 'Device lab', icon: 'developer_board' }] : []),
     ] },
     { id: 'settings', title: 'Settings', items: [
