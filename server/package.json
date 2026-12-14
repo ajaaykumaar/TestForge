@@ -23,6 +23,7 @@
     "express": "^4.21.2",
     "jszip": "^3.10.2",
     "material-symbols": "^0.51.0",
+    "newman": "^6.2.3",
     "pdfjs-dist": "^6.5.438",
     "ws": "^8.18.0"
   },

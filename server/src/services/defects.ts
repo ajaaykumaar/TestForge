@@ -22,7 +22,8 @@ export interface Defect {
   description: string;             // markdown
   severity: Severity;
   status: DefectStatus;
-  source: { kind: 'automation' | 'manual' | 'exploratory' | 'entry'; runId?: string; testId?: string; manualRunId?: string };
+  /** security: an OWASP ZAP alert (scanId + alertRef); api: a failed Newman request (collectionRunId + testId). */
+  source: { kind: 'automation' | 'manual' | 'exploratory' | 'security' | 'api' | 'entry'; runId?: string; testId?: string; manualRunId?: string; scanId?: string; alertRef?: string; collectionRunId?: string };
   tcIds: string[];
   storyKey?: string;
   environment?: string;
@@ -118,7 +119,10 @@ export const defects = {
       d.seq++;
       rec = {
         id: `${p.key}-BUG-${String(d.seq).padStart(4, '0')}`, projectId: p.id, ...c, status: 'open',
-        source: { kind: ['automation', 'manual', 'exploratory', 'entry'].includes(src.kind) ? src.kind : 'entry', runId: src.runId, testId: src.testId, manualRunId: src.manualRunId },
+        source: {
+          kind: ['automation', 'manual', 'exploratory', 'security', 'api', 'entry'].includes(src.kind) ? src.kind : 'entry',
+          runId: src.runId, testId: src.testId, manualRunId: src.manualRunId, scanId: src.scanId, alertRef: src.alertRef, collectionRunId: src.collectionRunId,
+        },
         createdBy: actor, createdAt: now, updatedAt: now,
       };
       d.defects.unshift(rec);
@@ -149,7 +153,7 @@ export const defects = {
   async file(p: Project, id: string, trackerId: string) {
     const x = this.get(p.id, id);
     if (x.tracker) return x;
-    const labels = ['testforge', `severity-${x.severity}`, x.source.kind === 'manual' ? 'manual-testing' : x.source.kind === 'exploratory' ? 'exploratory' : 'automation'];
+    const labels = ['testforge', `severity-${x.severity}`, x.source.kind === 'manual' ? 'manual-testing' : x.source.kind === 'exploratory' ? 'exploratory' : x.source.kind === 'security' ? 'security' : x.source.kind === 'api' ? 'api-testing' : 'automation'];
     const md = `${x.description}\n\n---\nTestForge ${x.id} · ${p.name} (${p.key}) · reported by ${x.createdBy}`;
     const issue = await createIssue(trackerId, { title: `[${x.severity.toUpperCase()}] ${x.title}`, markdown: md, labels });
     storeOf(p.id).update((d) => { const y = d.defects.find((z) => z.id === id)!; y.tracker = { id: trackerId as TrackerId, key: issue.key, url: issue.url, status: 'open', category: 'todo', syncedAt: new Date().toISOString() }; y.updatedAt = new Date().toISOString(); });

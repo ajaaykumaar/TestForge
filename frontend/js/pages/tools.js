@@ -1,9 +1,9 @@
-// Test tools: the external programs TestForge drives on the server (k6, Java, JMeter), whether each was found,
+// Test tools: the external programs TestForge drives on the server (k6, Java, JMeter, ZAP), whether each was found,
 // its version, and how to install or point TestForge at it. The Docker image ships all of them.
 import { $, api, html, icon, render, busy, badge } from '../lib.js';
 
-const USES = { k6: 'Performance tests written for k6', java: 'Runs Apache JMeter', jmeter: 'Performance tests written as JMeter plans (.jmx)' };
-const ENV = { k6: 'TF_K6_PATH', java: 'TF_JAVA_PATH or JAVA_HOME', jmeter: 'TF_JMETER_HOME' };
+const USES = { k6: 'Performance tests written for k6', java: 'Runs Apache JMeter and OWASP ZAP', jmeter: 'Performance tests written as JMeter plans (.jmx)', zap: 'Security scans (baseline: crawl + passive rules)' };
+const ENV = { k6: 'TF_K6_PATH', java: 'TF_JAVA_PATH or JAVA_HOME', jmeter: 'TF_JMETER_HOME', zap: 'TF_ZAP_HOME' };
 
 export default async function toolsPage(root, ctx) {
   ctx.fill();

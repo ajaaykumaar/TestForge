@@ -6,7 +6,7 @@ import { openDefectDialog, SEVERITY_OPTIONS } from '../components/defect-dialog.
 
 const SEV = { critical: 'fail', major: 'fail', minor: 'flaky', trivial: '' };
 const STATUS = { open: 'running', 'in-progress': 'running', resolved: 'info', closed: 'pass', reopened: 'fail' };
-const SOURCE = { automation: ['Automation', 'smart_toy'], manual: ['Manual', 'touch_app'], exploratory: ['Exploratory', 'explore'], entry: ['Reported', 'edit_note'] };
+const SOURCE = { automation: ['Automation', 'smart_toy'], manual: ['Manual', 'touch_app'], exploratory: ['Exploratory', 'explore'], security: ['Security scan', 'shield'], api: ['API collection', 'api'], entry: ['Reported', 'edit_note'] };
 
 export default async function defectsPage(root, ctx) {
   ctx.fill();

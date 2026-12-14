@@ -10,11 +10,14 @@ ENV NODE_ENV=production \
     TF_ADMIN_PORT=4001 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# Performance testing tools: k6, and Apache JMeter on a headless Java runtime. Checksums come from each project's
-# own release files.
+# Test tools on a headless Java runtime: k6 and Apache JMeter (performance), OWASP ZAP (security scans). k6 and
+# JMeter are checked against their projects' checksum files; ZAP publishes none, so its sha256 is pinned here
+# (GitHub's asset digest for the release).
 ARG TARGETARCH=amd64
 ARG K6_VERSION=2.4.0
 ARG JMETER_VERSION=5.6.3
+ARG ZAP_VERSION=2.17.1
+ARG ZAP_SHA256=422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends openjdk-21-jre-headless curl ca-certificates; \
@@ -28,9 +31,13 @@ RUN set -eux; \
     curl -fsSLO https://archive.apache.org/dist/jmeter/binaries/${jm}.tgz; \
     echo "$(curl -fsSL https://archive.apache.org/dist/jmeter/binaries/${jm}.tgz.sha512 | cut -d' ' -f1)  ${jm}.tgz" | sha512sum -c -; \
     tar -xzf ${jm}.tgz -C /opt; \
+    curl -fsSL -o zap.tar.gz https://github.com/zaproxy/zaproxy/releases/download/v${ZAP_VERSION}/ZAP_${ZAP_VERSION}_Linux.tar.gz; \
+    echo "${ZAP_SHA256}  zap.tar.gz" | sha256sum -c -; \
+    tar -xzf zap.tar.gz -C /opt; \
     rm -f /tmp/*.tar.gz /tmp/*.tgz; \
     k6 version; java -version
-ENV TF_JMETER_HOME=/opt/apache-jmeter-${JMETER_VERSION}
+ENV TF_JMETER_HOME=/opt/apache-jmeter-${JMETER_VERSION} \
+    TF_ZAP_HOME=/opt/ZAP_${ZAP_VERSION}
 
 # Workspace manifests first for layer caching.
 COPY package.json package-lock.json tsconfig.base.json ./

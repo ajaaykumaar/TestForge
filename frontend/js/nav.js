@@ -46,6 +46,8 @@ export function buildNav(project, user, counts = {}) {
       { path: '/defects', label: 'Defects', icon: 'bug_report', count: counts.openDefects || undefined },
       { path: '/explore', label: 'Exploratory testing', icon: 'travel_explore' },
       { path: '/performance', label: 'Performance', icon: 'speed' },
+      { path: '/security', label: 'Security scans', icon: 'shield' },
+      { path: '/collections', label: 'API collections', icon: 'api' },
     ] },
     { id: 'insights', title: 'Insights', items: [
       { path: '/reports', label: 'Reports & coverage', icon: 'insights' },

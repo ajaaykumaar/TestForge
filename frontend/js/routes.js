@@ -21,6 +21,8 @@ export const ROUTES = [
   ['/defects', P('defects')],
   ['/explore', P('explore')],
   ['/performance', P('performance')],
+  ['/security', P('security')],
+  ['/collections', P('collections')],
   ['/reports', P('reports')],
   ['/traceability', P('traceability')],
   ['/flaky', P('flaky')],

@@ -136,9 +136,32 @@ The explorer is a seeded crawler and form fuzzer. It can run signed out, as a cu
 
   The test's page charts the p95 and the error rate across runs.
 - **Runs:** load tests run one at a time. A QA agent's **Performance** step runs the tests you pick after the functional suites.
-- **Tools:** *Infrastructure › Test tools* shows whether k6, Java and JMeter were found on the server. The Docker image includes all three. Elsewhere, set `TF_K6_PATH`, `TF_JAVA_PATH` (or `JAVA_HOME`) and `TF_JMETER_HOME`.
+- **Tools:** *Infrastructure › Test tools* shows whether k6, Java, JMeter and ZAP were found on the server. The Docker image includes all of them. Elsewhere, set `TF_K6_PATH`, `TF_JAVA_PATH` (or `JAVA_HOME`) and `TF_JMETER_HOME`.
 
 A JMeter plan can contain Groovy code, so uploading and editing performance tests needs the QA engineer role, the same role that edits step definitions.
+
+### Accessibility, security and API collections
+
+- **Accessibility steps** (axe-core) for Cucumber cases. Every audit attaches its violations to the run report.
+
+  | Step | Fails on |
+  |---|---|
+  | `Then the page should have no serious accessibility violations` | serious or critical violations |
+  | `Then the page should have no accessibility violations` | any violation |
+  | `Then the page should have no accessibility violations of impact "critical" or higher` | violations at or above that impact |
+  | `… no serious accessibility violations excluding "footer, .chat-widget"` | serious or critical, outside those elements |
+  | `Then the "main" region should have no serious accessibility violations` | serious or critical, inside that element |
+  | `Then the page should meet WCAG "2.2 AA"` | any violation of WCAG 2.0, 2.1 or 2.2 at level A or AA |
+
+- **Security scans** (*Quality › Security scans*): an OWASP ZAP **baseline** scan of the project URL or an environment. ZAP crawls the site and applies its passive rules; nothing is attacked.
+  - The crawler never POSTs forms. On read-only environments it submits no forms at all.
+  - Extra start pages reach pages that links do not.
+  - Each scan fails on a risk level you choose and keeps ZAP's HTML report.
+  - Every alert shows where it was found and how to fix it, and becomes a defect in one click. Logging an alert that is already logged opens the existing defect.
+- **API collections** (*Quality › API collections*): Postman collections run with **Newman** against the project URL or an environment (`{{baseUrl}}`).
+  - Upload a collection, or generate one from the project's API test cases. A generated collection is rebuilt from the cases before each run.
+  - Collections refer to secrets by name (`{{SHOP_API_KEY}}`). TestForge passes only the secrets a collection uses, deletes them after the run, and removes them from the stored output.
+  - Each request shows its response and assertions. A failed request becomes a defect in one click.
 
 ## Admin console (port 4001)
 
@@ -243,7 +266,7 @@ docker compose up --build
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |
 | `TF_AI_EXTRA_HOSTS`, `TF_TRACKER_EXTRA_HOSTS` | Extra allowed hosts for AI endpoints and Jira Data Center. |
-| `TF_K6_PATH`, `TF_JAVA_PATH`, `TF_JMETER_HOME` | Where k6, Java and JMeter are, when they are not on the `PATH` (the Docker image sets them up). |
+| `TF_K6_PATH`, `TF_JAVA_PATH`, `TF_JMETER_HOME`, `TF_ZAP_HOME` | Where k6, Java, JMeter and ZAP are, when they are not on the `PATH` (the Docker image sets them up). `TF_ZAP_HEAP` sets ZAP's Java heap (`1g`). |
 | `TESTFORGE_URL`, `TESTFORGE_TOKEN` | MCP server → control plane. |
 
 ## Tests

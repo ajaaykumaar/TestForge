@@ -1,6 +1,6 @@
 /**
- * External test tools TestForge drives: k6 and Apache JMeter (needs Java). Found from explicit settings first
- * (TF_K6_PATH, TF_JAVA_PATH / JAVA_HOME, TF_JMETER_HOME / JMETER_HOME), then the PATH. The Docker image ships
+ * External test tools TestForge drives: k6, Apache JMeter and OWASP ZAP (both need Java). Found from explicit settings
+ * first (TF_K6_PATH, TF_JAVA_PATH / JAVA_HOME, TF_JMETER_HOME / JMETER_HOME, TF_ZAP_HOME / ZAP_HOME), then the PATH. The Docker image ships
  * all of them. Results are cached for a minute; `refresh` re-probes.
  */
 import { spawn } from 'node:child_process';
@@ -53,6 +53,19 @@ export function jmeterHome() {
   }
   return undefined;
 }
+/** ZAP's install folder and its main jar (zap-<version>.jar). TestForge runs the jar with Java directly. */
+export function zapInstall(): { home: string; jar: string; version: string } | undefined {
+  const dirs = [process.env.TF_ZAP_HOME, process.env.ZAP_HOME];
+  const onp = onPathRaw(WIN ? 'zap.bat' : 'zap.sh');
+  if (onp) dirs.push(path.dirname(fs.realpathSync(onp)));
+  for (const home of dirs) {
+    if (!home || !fs.existsSync(home)) continue;
+    const jar = fs.readdirSync(home).find((f) => /^zap-\d+\.\d+\.\d+\.jar$/.test(f));
+    if (jar) return { home, jar: path.join(home, jar), version: jar.slice(4, -4) };
+  }
+  return undefined;
+}
+
 /** PATH lookup by exact file name (`onPath` appends .exe on Windows). */
 function onPathRaw(name: string) {
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) { if (dir && fs.existsSync(path.join(dir, name))) return path.join(dir, name); }
@@ -96,6 +109,13 @@ export const tools = {
     out.push({
       id: 'jmeter', name: 'Apache JMeter', found: !!home && !jmError, path: home, version: jmVersion, error: jmError,
       hint: 'Unpack Apache JMeter 5.6+ (https://jmeter.apache.org/download_jmeter.cgi) and set TF_JMETER_HOME to its folder.',
+    });
+
+    const zap = zapInstall();
+    out.push({
+      id: 'zap', name: 'OWASP ZAP', found: !!zap && !!jr?.ok, path: zap?.home, version: zap?.version,
+      error: zap ? (jr?.ok ? undefined : 'Java runtime not found') : 'not found',
+      hint: 'Unpack the ZAP cross-platform package (https://www.zaproxy.org/download/) and set TF_ZAP_HOME to its folder.',
     });
 
     cache = { at: Date.now(), tools: out };

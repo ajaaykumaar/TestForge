@@ -62,7 +62,7 @@ test.describe('QA workspace', () => {
     const problems = watch(page);
     await signIn(page);
     await page.goto('/#/tools');
-    await expect(page.locator('#page tbody tr')).toHaveCount(3);
+    await expect(page.locator('#page tbody tr')).toHaveCount(4);
     await page.goto('/#/performance');
     await page.getByRole('button', { name: /New performance test/ }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New performance test' });

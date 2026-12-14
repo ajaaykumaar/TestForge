@@ -27,6 +27,8 @@ export interface A11yReport {
 export interface AuditOptions {
   /** Selectors excluded from the scan (third-party widgets, known-accepted debt). */
   exclude?: string[];
+  /** Only scan inside these selectors. */
+  include?: string[];
   /** Rule ids disabled for this audit. */
   disableRules?: string[];
   tags?: string[];
@@ -38,6 +40,7 @@ export interface AuditOptions {
  */
 export async function auditA11y(page: Page, testInfo: TestInfo, route: string, opts: AuditOptions = {}): Promise<A11yReport> {
   let builder = new AxeBuilder({ page }).withTags(opts.tags ?? WCAG21_AA);
+  for (const sel of opts.include ?? []) builder = builder.include(sel);
   for (const sel of opts.exclude ?? []) builder = builder.exclude(sel);
   if (opts.disableRules?.length) builder = builder.disableRules(opts.disableRules);
   const results = await builder.analyze();

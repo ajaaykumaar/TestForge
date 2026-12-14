@@ -119,6 +119,8 @@ const STATUS = /^(?:Then|And)\s+the response status should be (\d+)$/i;
 const FIELD = /^(?:Then|And)\s+the response field "([^"]+)" should equal "([^"]*)"$/i;
 const CONTAINS = /^(?:Then|And)\s+the response body should contain "([^"]*)"$/i;
 const HEADER = /^(?:Given|And)\s+the request header "([^"]+)" is "([^"]*)"$/i;
+const REMEMBER = /^(?:Then|And)\s+I remember the response field "([^"]+)" as "([^"]+)"$/i;
+const jsonPath = (field: string) => field.split('.').reduce((acc, k) => `${acc}?.[${JSON.stringify(k)}]`, 'pm.response.json()');
 const pmVar = (s: string) => s.replace(/\$\{([A-Z0-9_]+)\}/g, '{{$1}}').replace(/<([\w-]+)>/g, '{{$1}}');
 
 /** Each API scenario → a folder of requests with pm.test assertions. Non-API cases are skipped. */
@@ -145,6 +147,7 @@ export function postmanCollection(p: Project, cases: TestCase[]) {
         items.push(cur);
       } else if (cur && (m = STATUS.exec(l))) cur.tests.push(`pm.test('status is ${m[1]}', () => pm.response.to.have.status(${m[1]}));`);
       else if (cur && (m = FIELD.exec(l))) cur.tests.push(`pm.test('${m[1]} equals ${m[2].replace(/'/g, "\\'")}', () => pm.expect(String(${m[1].split('.').reduce((acc, k) => `${acc}?.[${JSON.stringify(k)}]`, 'pm.response.json()')})).to.eql(${JSON.stringify(m[2])}));`);
+      else if (cur && (m = REMEMBER.exec(l))) cur.tests.push(`pm.collectionVariables.set(${JSON.stringify(m[2])}, String(${jsonPath(m[1])}));`);
       else if (cur && (m = CONTAINS.exec(l))) cur.tests.push(`pm.test('body contains ${m[1].replace(/'/g, "\\'")}', () => pm.expect(pm.response.text()).to.include(${JSON.stringify(m[1])}));`);
     }
     if (!items.length) continue;

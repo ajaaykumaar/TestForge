@@ -6,14 +6,13 @@
  *   k6      k6 run --out csv=results.csv  (+ the HTML web-dashboard export)   env BASE_URL, TF_VUS, TF_DURATION, TF_RAMP_UP
  *   JMeter  java -jar ApacheJMeter.jar -n -t plan.jmx -l results.jtl -e -o report   -Jthreads -Jduration -Jrampup -Jprotocol -Jhost -Jport -Jbase_path
  */
-import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../config';
 import { hub } from '../lib/hub';
 import { JsonStore } from '../lib/json-store';
-import { killTree } from '../lib/proc';
+import { runTool, SerialQueue } from '../lib/tool-runner';
 import {
   checkScript, evaluateThresholds, generateK6, normaliseLoad, normaliseThresholds, parseJtl, parseK6Csv, starterJmx, starterK6,
   DEFAULT_LOAD, DEFAULT_THRESHOLDS, PERF_TOOLS,
@@ -44,7 +43,6 @@ export interface PerfRun {
 }
 
 const MAX_RUNS = 500;
-const LOG_LINES = 200;
 export const PERF_RUNS_DIR = path.join(DATA_DIR, 'perf-runs');
 fs.mkdirSync(PERF_RUNS_DIR, { recursive: true });
 
@@ -57,8 +55,7 @@ runStore.update((d) => {
 const perfDir = (pid: string) => path.join(projectRoot(pid), 'perf');
 const ext = (t: PerfTool) => (t === 'k6' ? '.js' : '.jmx');
 const finishListeners = new Set<(r: PerfRun) => void>();
-const queue: string[] = [];
-let current: { runId: string; child?: ChildProcess; aborted: boolean } | undefined;
+const queue = new SerialQueue();
 
 function scriptPath(t: PerfTest) {
   const dir = perfDir(t.projectId);
@@ -163,7 +160,7 @@ export const perf = {
 
   remove(pid: string, id: string) {
     const t = this.test(pid, id);
-    if (current && runStore.get().runs.find((r) => r.id === current!.runId)?.testId === id) throw new Error('The test is running; abort it first');
+    if (queue.current && runStore.get().runs.find((r) => r.id === queue.current!.id)?.testId === id) throw new Error('The test is running; abort it first');
     try { fs.rmSync(scriptPath(t), { force: true }); } catch { /* already gone */ }
     testStore.update((d) => { d.tests = d.tests.filter((x) => x.id !== id); });
   },
@@ -191,9 +188,8 @@ export const perf = {
       status: 'queued', actor, trigger: opts.trigger ?? 'Manual', baseURL, load: { ...t.load }, thresholds: { ...t.thresholds }, createdAt: Date.now(),
     };
     runStore.update((d) => { d.runs.unshift(r); d.runs.length = Math.min(d.runs.length, MAX_RUNS); });
-    queue.push(r.id);
     broadcast(r);
-    void pump();
+    queue.push(r.id, () => execute(r.id).catch((e) => finish(r.id, (x) => { x.status = 'error'; x.error = (e as Error).message; x.verdict = 'Run errored'; })));
     return summary(r);
   },
 
@@ -211,13 +207,8 @@ export const perf = {
 
   abort(pid: string, id: string) {
     const r = this.run(pid, id);
-    if (r.status === 'queued') {
-      queue.splice(queue.indexOf(id), 1);
-      finish(id, (x) => { x.status = 'aborted'; x.verdict = 'Aborted before it started'; });
-    } else if (r.status === 'running' && current?.runId === id) {
-      current.aborted = true;
-      if (current.child) killTree(current.child);
-    } else throw new Error('The run is not active');
+    if (r.status === 'queued' && queue.drop(id)) finish(id, (x) => { x.status = 'aborted'; x.verdict = 'Aborted before it started'; });
+    else if (!(r.status === 'running' && queue.abort(id))) throw new Error('The run is not active');
   },
 };
 
@@ -233,15 +224,6 @@ function finish(id: string, fn: (r: PerfRun) => void) {
   for (const l of finishListeners) { try { l(r); } catch (e) { console.warn('[perf] listener:', (e as Error).message); } }
 }
 
-async function pump() {
-  if (current) return;
-  const id = queue.shift();
-  if (!id) return;
-  current = { runId: id, aborted: false };
-  try { await execute(id); }
-  catch (e) { finish(id, (r) => { r.status = 'error'; r.error = (e as Error).message; r.verdict = 'Run errored'; }); }
-  finally { current = undefined; void pump(); }
-}
 
 async function execute(id: string) {
   const r = runStore.get().runs.find((x) => x.id === id)!;
@@ -281,26 +263,18 @@ async function execute(id: string) {
 
   save(id, (x) => { x.status = 'running'; x.startedAt = Date.now(); });
   broadcast(runStore.get().runs.find((x) => x.id === id)!);
-  const log: string[] = [];
-  const push = (chunk: string) => { for (const l of chunk.split(/\r?\n/)) if (l.trim()) log.push(l.slice(0, 500)); if (log.length > LOG_LINES * 2) log.splice(0, log.length - LOG_LINES); };
   // Hard stop well after the planned duration, so a hung tool cannot hold the queue.
-  const limitMs = (L.durationSec + L.rampUpSec + 600) * 1000;
-  const code = await new Promise<number | null>((resolve, reject) => {
-    const child = spawn(file, args, { cwd: path.dirname(script), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    current!.child = child;
-    const timer = setTimeout(() => { push(`TestForge: stopped after ${Math.round(limitMs / 60000)} min`); killTree(child); }, limitMs);
-    child.stdout!.on('data', (d) => push(String(d)));
-    child.stderr!.on('data', (d) => push(String(d)));
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
-    child.on('close', (c) => { clearTimeout(timer); resolve(c); });
+  const { code, log } = await runTool({
+    file, args, cwd: path.dirname(script), env, limitMs: (L.durationSec + L.rampUpSec + 600) * 1000,
+    onChild: (c) => { if (queue.current) queue.current.child = c; },
   });
   fs.writeFileSync(path.join(dir, 'run.log'), log.join('\n'));
 
   const parsed = fs.existsSync(results) ? await (r.tool === 'k6' ? parseK6Csv(results) : parseJtl(results)) : undefined;
   const hasReport = fs.existsSync(path.join(report, 'index.html'));
-  const aborted = current?.aborted;
+  const aborted = queue.current?.aborted;
   finish(id, (x) => {
-    x.exitCode = code; x.log = log.slice(-LOG_LINES); x.report = hasReport;
+    x.exitCode = code; x.log = log; x.report = hasReport;
     if (parsed && parsed.metrics.requests) { x.metrics = parsed.metrics; x.labels = parsed.labels; x.series = parsed.series; }
     if (aborted) { x.status = 'aborted'; x.verdict = 'Aborted'; return; }
     if (!x.metrics) {

@@ -29,6 +29,7 @@ import { workspaceApi } from './api/workspace';
 import { adminApi } from './api/admin';
 import { ciApi } from './api/ci';
 import { perfApi, toolsApi } from './api/perf';
+import { securityApi } from './api/security';
 import { buildOpenApi, postmanFrom } from './lib/openapi';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
@@ -191,7 +192,7 @@ app.use((req, res, next) => {
   next();
 });
 // API description generated from the routers below (any signed-in user may read it).
-const API_MOUNTS: [string, express.Router][] = [['/api', core], ['/api/projects/:pid/bdd', bddApi], ['/api/projects/:pid', tcApi], ['/api/projects/:pid', runApi], ['/api/projects/:pid', qualityApi], ['/api/projects/:pid', workspaceApi], ['/api/projects/:pid', ciApi], ['/api/projects/:pid', perfApi], ['/api', toolsApi], ['/api', adminApi], ['/api', api]];
+const API_MOUNTS: [string, express.Router][] = [['/api', core], ['/api/projects/:pid/bdd', bddApi], ['/api/projects/:pid', tcApi], ['/api/projects/:pid', runApi], ['/api/projects/:pid', qualityApi], ['/api/projects/:pid', workspaceApi], ['/api/projects/:pid', ciApi], ['/api/projects/:pid', perfApi], ['/api/projects/:pid', securityApi], ['/api', toolsApi], ['/api', adminApi], ['/api', api]];
 const apiVersion = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'server', 'package.json'), 'utf8')).version as string; } catch { return '0.0.0'; } })();
 const openApiDoc = (req: express.Request) => buildOpenApi(API_MOUNTS, { version: apiVersion, serverUrl: config.publicUrl || `${req.protocol}://${req.headers.host}` });
 app.get('/api/openapi.json', (req, res) => res.json(openApiDoc(req)));
@@ -204,6 +205,7 @@ app.use('/api/projects/:pid', qualityApi);
 app.use('/api/projects/:pid', workspaceApi);
 app.use('/api/projects/:pid', ciApi);
 app.use('/api/projects/:pid', perfApi);
+app.use('/api/projects/:pid', securityApi);
 app.use('/api', toolsApi);
 app.use('/api', adminApi);
 app.use('/api', api);

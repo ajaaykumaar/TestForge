@@ -289,6 +289,11 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['DELETE', /^\/api\/projects\/[\w-]+\/perf\/tests\/[\w-]+$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/perf\/tests\/[\w-]+\/run$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/perf\/runs\/[\w-]+\/abort$/, 'run'],
+  // Security scans and Postman collections (Newman runs collection scripts): QA engineers.
+  ['POST', /^\/api\/projects\/[\w-]+\/security\/scans(\/[\w-]+\/(abort|alerts\/[\w-]+\/defect))?$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/collections(\/[\w-]+\/run|\/runs\/[\w-]+\/(abort|requests\/\d+\/defect))?$/, 'run'],
+  ['PUT', /^\/api\/projects\/[\w-]+\/collections\/[\w-]+$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/collections\/[\w-]+$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/assistant$/, 'view'],
   // Project QA agents: QA engineers create, edit, schedule, run and delete them.
   ['POST', /^\/api\/projects\/[\w-]+\/agents(\/agt_[a-f0-9]+\/(run|abort))?$/, 'run'],

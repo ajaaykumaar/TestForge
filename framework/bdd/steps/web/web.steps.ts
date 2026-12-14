@@ -5,7 +5,7 @@
  *
  * Text arguments support <remembered> values and ${ENV_VARS} (for credentials from the secrets vault).
  */
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { Given, When, Then, expect, resolve } from '../../fixtures';
 import { auditA11y, formatViolations } from '../../../utils/a11y';
 
@@ -98,8 +98,39 @@ Then('the page title should contain {string}', async ({ page }, text: string) =>
 Then('I should see {int} {string} items', async ({ page }, count: number, testId: string) => {
   await expect(page.getByTestId(testId)).toHaveCount(count);
 });
+// Accessibility (axe-core, WCAG 2.1 AA unless a level is named). Every audit attaches an a11y-violations report.
+const IMPACT_ORDER = ['minor', 'moderate', 'serious', 'critical'];
+const WCAG_TAGS: Record<string, string[]> = {
+  '2.0 A': ['wcag2a'], '2.0 AA': ['wcag2a', 'wcag2aa'],
+  '2.1 A': ['wcag2a', 'wcag21a'], '2.1 AA': ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+  '2.2 A': ['wcag2a', 'wcag21a', 'wcag22a'], '2.2 AA': ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+};
+async function expectAccessible(page: Page, testInfo: TestInfo, minImpact: string, opts: Parameters<typeof auditA11y>[3] = {}) {
+  const floor = IMPACT_ORDER.indexOf(minImpact.toLowerCase());
+  if (floor < 0) throw new Error(`Impact must be one of ${IMPACT_ORDER.join(', ')}; got "${minImpact}"`);
+  const report = await auditA11y(page, testInfo, new URL(page.url()).pathname, opts);
+  const hits = report.violations.filter((v) => IMPACT_ORDER.indexOf(v.impact ?? 'minor') >= floor);
+  expect(hits, formatViolations({ ...report, violations: hits })).toHaveLength(0);
+}
+const selectors = (list: string) => list.split(',').map((x) => x.trim()).filter(Boolean);
+
 Then('the page should have no serious accessibility violations', async ({ page, $testInfo }) => {
-  const report = await auditA11y(page, $testInfo, new URL(page.url()).pathname);
-  const serious = report.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(serious, formatViolations({ ...report, violations: serious })).toHaveLength(0);
+  await expectAccessible(page, $testInfo, 'serious');
+});
+Then('the page should have no accessibility violations', async ({ page, $testInfo }) => {
+  await expectAccessible(page, $testInfo, 'minor');
+});
+Then('the page should have no accessibility violations of impact {string} or higher', async ({ page, $testInfo }, impact: string) => {
+  await expectAccessible(page, $testInfo, impact);
+});
+Then('the page should have no serious accessibility violations excluding {string}', async ({ page, $testInfo }, list: string) => {
+  await expectAccessible(page, $testInfo, 'serious', { exclude: selectors(list) });
+});
+Then('the {string} region should have no serious accessibility violations', async ({ page, $testInfo }, selector: string) => {
+  await expectAccessible(page, $testInfo, 'serious', { include: selectors(selector) });
+});
+Then('the page should meet WCAG {string}', async ({ page, $testInfo }, level: string) => {
+  const tags = WCAG_TAGS[level.toUpperCase().replace(/^WCAG\s*/, '').replace(/\s+/g, ' ')];
+  if (!tags) throw new Error(`WCAG level must be one of ${Object.keys(WCAG_TAGS).join(', ')}; got "${level}"`);
+  await expectAccessible(page, $testInfo, 'minor', { tags });
 });
