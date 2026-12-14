@@ -53,7 +53,7 @@ export function assertWritable(branch: string, baseBranch: string) {
 class GitHubClient {
   private get s() {
     const s = githubSettings();
-    if (!s.repo || !/^[\w.-]+\/[\w.-]+$/.test(s.repo)) throw new GitHubError('GitHub repository is not configured (owner/name). Set it under Environments & CI → GitHub.');
+    if (!s.repo || !/^[\w.-]+\/[\w.-]+$/.test(s.repo)) throw new GitHubError('GitHub repository is not configured (owner/name). Set it under Settings › Jira & GitHub.');
     if (!s.token) throw new GitHubError('Secret GITHUB_TOKEN is missing. Add a fine-grained token with Contents + Pull requests (read/write).');
     return s;
   }

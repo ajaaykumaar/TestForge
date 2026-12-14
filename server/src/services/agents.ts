@@ -51,6 +51,7 @@ execStore.update((d) => {
 });
 
 const jobs = new Map<string, Cron>();
+const finishListeners = new Set<(e: AgentExecution) => void>();
 const active = new Map<string, { execId: string; runId?: string; aborted: boolean }>();
 
 function waitForRun(runId: string): Promise<RunRec> {
@@ -67,6 +68,9 @@ class AgentService {
   constructor() {
     this.syncSchedules();
   }
+
+  /** Called once per execution when it reaches a final status. Returns an unsubscribe function. */
+  onFinish(fn: (e: AgentExecution) => void) { finishListeners.add(fn); return () => finishListeners.delete(fn); }
 
   list(projectId?: string) {
     return agentStore.get().agents.filter((a) => projectId === undefined || a.projectId === projectId).map((a) => this.view(a));
@@ -180,6 +184,7 @@ class AgentService {
       exec.finishedAt = Date.now();
       active.delete(id);
       this.save(exec);
+      for (const fn of finishListeners) { try { fn(exec); } catch (e) { console.error('[agents] finish listener:', (e as Error).message); } }
     });
     return exec;
   }

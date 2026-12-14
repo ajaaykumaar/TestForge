@@ -1,0 +1,51 @@
+# TestForge gate: runs a project's QA agent in TestForge for every pull request and fails the PR when the
+# agent's quality gates fail. TestForge also sets a "TestForge / <project>" commit status and comments the
+# verdict on the PR (when its GitHub token can write statuses / issues on this repo).
+#
+# Setup (repository settings):
+#   Secrets:   TESTFORGE_URL    https://testforge.example.com   (reachable from GitHub runners)
+#              TESTFORGE_TOKEN  personal API token (tfp_…) of a QA engineer account
+#   Variables: TESTFORGE_PROJECT  project id, e.g. shop-web
+#              TESTFORGE_AGENT    agent name or id, e.g. "PR gate"   (leave empty to run all approved smoke cases)
+name: TestForge gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: testforge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testforge:
+    name: TestForge
+    if: ${{ vars.TESTFORGE_PROJECT != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/testforge-ci.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run in TestForge
+        env:
+          TESTFORGE_URL: ${{ secrets.TESTFORGE_URL }}
+          TESTFORGE_TOKEN: ${{ secrets.TESTFORGE_TOKEN }}
+          TESTFORGE_PROJECT: ${{ vars.TESTFORGE_PROJECT }}
+          TESTFORGE_AGENT: ${{ vars.TESTFORGE_AGENT }}
+          # Report on the PR head commit, not the temporary merge commit.
+          TESTFORGE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/testforge-ci.mjs --junit testforge-junit.xml ${{ vars.TESTFORGE_AGENT == '' && '--types smoke' || '' }}
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testforge-junit
+          path: testforge-junit.xml
+          if-no-files-found: ignore

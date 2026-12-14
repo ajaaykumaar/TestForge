@@ -6,6 +6,7 @@ const TABS = [
   ['integrations', 'Jira & GitHub', 'hub'],
   ['ai', 'AI accounts', 'psychology'],
   ['exports', 'Exports & API collection', 'download'],
+  ['ci', 'CI / CD', 'integration_instructions'],
   ['project', 'Project settings', 'tune', 'admin'],
   ['account', 'My account & API tokens', 'person'],
 ];

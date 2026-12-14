@@ -281,6 +281,8 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   // Backlog import: QA engineers. The assistant only answers (its actions call the normal endpoints): any signed-in user.
   ['POST', /^\/api\/projects\/[\w-]+\/backlog\/import$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/explore$/, 'run'],
+  // CI pipelines start runs / agents for a commit: QA engineer (runner) tokens.
+  ['POST', /^\/api\/projects\/[\w-]+\/ci\/runs$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/assistant$/, 'view'],
   // Project QA agents: QA engineers create, edit, schedule, run and delete them.
   ['POST', /^\/api\/projects\/[\w-]+\/agents(\/agt_[a-f0-9]+\/(run|abort))?$/, 'run'],

@@ -177,6 +177,15 @@ Imports page through every result: up to 2,000 issues per board.
 
   Both TestForge descriptions are generated from the live routers. Each operation states the role it needs.
 
+## CI / CD
+
+A pipeline can run TestForge on each commit and fail the build when the tests or quality gates fail. *Settings › CI / CD* gives a ready snippet for GitHub Actions, GitLab CI, Jenkins, Azure DevOps or plain `curl`, and lists recent pipeline runs.
+
+- **Client:** `scripts/testforge-ci.mjs` has no dependencies and needs Node 18+. It reads `TESTFORGE_URL`, `TESTFORGE_TOKEN` (a QA engineer's personal API token), `TESTFORGE_PROJECT` and optionally `TESTFORGE_AGENT`. It detects the CI system, starts the run, waits, and writes a JUnit report with `--junit <file>`. Exit codes: `0` passed, `1` failed, `2` error or timeout.
+- **What runs:** a QA agent (`--agent <name or id>`, with its preflight and quality gates) or a plain run (`--types`, `--cases`, `--browsers`, `--env`).
+- **GitHub:** `.github/workflows/testforge-gate.yml` runs on pull requests once the repository variable `TESTFORGE_PROJECT` is set (secrets `TESTFORGE_URL`, `TESTFORGE_TOKEN`; variable `TESTFORGE_AGENT` is optional). When the `GITHUB_TOKEN` secret is set in TestForge, TestForge also sets a `TestForge / <project>` commit status (pending, then success or failure) and comments the result on the PR. Use `--no-status` to turn this off.
+- **API:** `POST /api/projects/:pid/ci/runs`, `GET /api/projects/:pid/ci/runs[/:id]` and `GET /api/projects/:pid/ci/runs/:id/junit.xml`.
+
 ## MCP server (VS Code, Cursor, Claude Code…)
 
 Editor configs ship in `.vscode/mcp.json`, `.cursor/mcp.json` and `.mcp.json`. To connect:

@@ -27,6 +27,7 @@ import { runApi } from './api/project-runs';
 import { qualityApi } from './api/quality';
 import { workspaceApi } from './api/workspace';
 import { adminApi } from './api/admin';
+import { ciApi } from './api/ci';
 import { buildOpenApi, postmanFrom } from './lib/openapi';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
@@ -189,7 +190,7 @@ app.use((req, res, next) => {
   next();
 });
 // API description generated from the routers below (any signed-in user may read it).
-const API_MOUNTS: [string, express.Router][] = [['/api', core], ['/api/projects/:pid/bdd', bddApi], ['/api/projects/:pid', tcApi], ['/api/projects/:pid', runApi], ['/api/projects/:pid', qualityApi], ['/api/projects/:pid', workspaceApi], ['/api', adminApi], ['/api', api]];
+const API_MOUNTS: [string, express.Router][] = [['/api', core], ['/api/projects/:pid/bdd', bddApi], ['/api/projects/:pid', tcApi], ['/api/projects/:pid', runApi], ['/api/projects/:pid', qualityApi], ['/api/projects/:pid', workspaceApi], ['/api/projects/:pid', ciApi], ['/api', adminApi], ['/api', api]];
 const apiVersion = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'server', 'package.json'), 'utf8')).version as string; } catch { return '0.0.0'; } })();
 const openApiDoc = (req: express.Request) => buildOpenApi(API_MOUNTS, { version: apiVersion, serverUrl: config.publicUrl || `${req.protocol}://${req.headers.host}` });
 app.get('/api/openapi.json', (req, res) => res.json(openApiDoc(req)));
@@ -200,6 +201,7 @@ app.use('/api/projects/:pid', tcApi);
 app.use('/api/projects/:pid', runApi);
 app.use('/api/projects/:pid', qualityApi);
 app.use('/api/projects/:pid', workspaceApi);
+app.use('/api/projects/:pid', ciApi);
 app.use('/api', adminApi);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {

@@ -63,6 +63,7 @@ export function buildNav(project, user, counts = {}) {
       { path: '/settings/integrations', label: 'Jira & GitHub', icon: 'hub' },
       { path: '/settings/ai', label: 'AI accounts', icon: 'psychology' },
       { path: '/settings/exports', label: 'Exports & API collection', icon: 'download' },
+      { path: '/settings/ci', label: 'CI / CD', icon: 'integration_instructions' },
       { path: '/settings/project', label: 'Project settings', icon: 'tune', perm: 'admin' },
       { path: '/settings/account', label: 'My account & tokens', icon: 'person' },
     ] },
