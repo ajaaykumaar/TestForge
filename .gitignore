@@ -9,3 +9,6 @@ framework/reports/
 # Server state (runs, artifacts, encrypted secrets)
 server/data/
 # Visual baselines ARE committed: framework/baselines/
+
+# playwright-bdd generated specs
+framework/.features-gen/

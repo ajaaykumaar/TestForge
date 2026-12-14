@@ -23,6 +23,7 @@ import {
 } from './lib/security';
 import { api } from './routes';
 import { core } from './api/core';
+import { bddApi } from './api/bdd';
 import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
@@ -190,6 +191,7 @@ app.get('/:dir/:file', (req, res, next) => {
 });
 app.use('/app', express.static(path.join(FRONTEND_DIR, 'app'), { etag: false, maxAge: 0 }));
 app.use('/api', core);
+app.use('/api/projects/:pid/bdd', bddApi);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {
   dotfiles: 'deny',

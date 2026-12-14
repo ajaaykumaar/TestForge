@@ -1,7 +1,8 @@
-import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
 import { env } from './config/env';
 import { appTargets, deviceProjects } from './config/devices';
+import { reporters } from './config/reporters';
 
 /** Request-only API specs run once in the `api` project, never per browser. */
 const API_ONLY = /tests[\\/]api[\\/].*\.api\.spec\.ts$/;
@@ -9,21 +10,6 @@ const SETUP = /.*\.setup\.ts$/;
 /** Native-app specs (Appium) run only in app-<target> projects. */
 const MOBILE_APP = /[\\/]tests[\\/]mobile-app[\\/]/;
 
-const reportDir = path.resolve(__dirname, env.reportDir);
-
-const reporters: ReporterDescription[] = [
-  // When the control plane drives the run, the NDJSON stream reporter owns stdout exclusively
-  // (it re-emits plain worker output as `log` events), so terminal reporters are left out.
-  env.stream ? ['./utils/reporters/stream-reporter.ts'] : ['list'],
-  ['html', { outputFolder: path.join(reportDir, 'html'), open: 'never' }],
-  ['json', { outputFile: path.join(reportDir, 'results.json') }],
-  ['./utils/reporters/summary-reporter.ts', { outputFile: path.join(reportDir, 'summary.json') }],
-];
-// CI: inline PR annotations, plus blob output per shard so `merge-reports` can build one HTML report.
-if (process.env.GITHUB_ACTIONS === 'true') reporters.push(['github']);
-if (process.env.TF_BLOB === '1') {
-  reporters.push(['blob', { outputDir: path.join(reportDir, 'blob'), fileName: `report-${process.env.TF_BLOB_NAME ?? 'local'}.zip` }]);
-}
 
 /** Browser projects all wait for the auth `setup` project, which refreshes storageState per environment. */
 const browserProject = (name: string, use: Record<string, unknown>) => ({

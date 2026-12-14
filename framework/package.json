@@ -27,6 +27,7 @@
     "@playwright/test": "^1.49.1",
     "dotenv": "^16.4.7",
     "nodemailer": "^6.9.16",
+    "playwright-bdd": "^9.2.1",
     "webdriverio": "^10.2.0",
     "zod": "^3.24.1"
   },

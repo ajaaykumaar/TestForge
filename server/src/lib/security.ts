@@ -257,6 +257,10 @@ const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/notifications(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
+  // Project BDD assets + Test validator: QA engineers.
+  ['PUT', /^\/api\/projects\/[\w-]+\/bdd\/features$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/bdd\/file$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/bdd\/(steps|validate|validate-all)$/, 'run'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],
