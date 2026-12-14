@@ -9,6 +9,8 @@ import { projects, executionEngine, TOOL_LANGUAGES, WEB_TOOLS, MOBILE_TOOLS, TES
 import { runs } from '../services/runs';
 import { deviceLab } from '../services/devices';
 import { dashboardStats } from '../services/analysis';
+import { defects } from '../services/defects';
+import { healing } from '../services/healing';
 
 export const core = express.Router();
 core.use(express.json({ limit: '1mb' }));
@@ -61,5 +63,7 @@ core.get('/projects/:pid/nav-counts', projectScope, h((_req, res) => {
   return {
     runningRuns: active.filter((r) => r.status === 'running' || r.status === 'queued').length,
     devices: { android: targets.filter((t) => t.platform === 'android').length, ios: targets.filter((t) => t.platform === 'ios').length },
+    openDefects: defects.summary(p.id).open,
+    healing: healing.candidates(p.id).length,
   };
 }));

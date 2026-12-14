@@ -42,8 +42,8 @@ export function buildNav(project, user, counts = {}) {
       { path: '/repository', label: 'Test repository', icon: 'inventory_2' },
       { path: '/manual', label: 'Manual execution', icon: 'checklist' },
       { path: '/runs', label: 'Runs & live trace', icon: 'monitoring', count: counts.runningRuns || undefined, live: !!counts.runningRuns },
-      { path: '/healing', label: 'Self-healing', icon: 'healing' },
-      { path: '/defects', label: 'Defects', icon: 'bug_report' },
+      { path: '/healing', label: 'Self-healing', icon: 'healing', count: counts.healing || undefined },
+      { path: '/defects', label: 'Defects', icon: 'bug_report', count: counts.openDefects || undefined },
       { path: '/explore', label: 'Exploratory testing', icon: 'travel_explore' },
     ] },
     { id: 'insights', title: 'Insights', items: [

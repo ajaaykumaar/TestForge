@@ -56,6 +56,8 @@ export interface RunRequest {
   tcIds?: string[];
   /** BDD: skip scenarios still tagged @draft. */
   approvedOnly?: boolean;
+  /** BDD: also run scenarios tagged @quarantine (excluded by default). */
+  includeQuarantined?: boolean;
 }
 
 export type FinishListener = (run: RunRec) => void;
@@ -516,7 +518,7 @@ export function buildArgs(req: RunRequest, readOnly: boolean): { args: string[];
   if (req.grep) parts.push(`(?=.*${req.grep})`);
   if (parts.length) args.push('--grep', parts.join(''));
 
-  const inverts = [req.grepInvert, readOnly ? '@destructive' : '', bdd && req.approvedOnly ? '@draft\\b' : ''].filter(Boolean);
+  const inverts = [req.grepInvert, readOnly ? '@destructive' : '', bdd && req.approvedOnly ? '@draft\\b' : '', bdd && !req.includeQuarantined && !tcIds.length ? '@quarantine\\b' : ''].filter(Boolean);
   if (inverts.length) args.push('--grep-invert', inverts.join('|'));
 
   let projects: string[];

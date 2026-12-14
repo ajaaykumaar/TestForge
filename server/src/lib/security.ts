@@ -270,6 +270,13 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['PUT', /^\/api\/projects\/[\w-]+\/manual-runs\/mr_[a-f0-9]+\/results\/[\w-]+$/, 'run'],
   ['DELETE', /^\/api\/projects\/[\w-]+\/manual-runs\/mr_[a-f0-9]+$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/delivery\/pr$/, 'run'],
+  // Defects, self-healing, ticket sign-off, quarantine: QA engineers.
+  ['POST', /^\/api\/projects\/[\w-]+\/defects(\/draft|\/[\w-]+\/(file|sync|verify))?$/, 'run'],
+  ['PATCH', /^\/api\/projects\/[\w-]+\/defects\/[\w-]+$/, 'run'],
+  ['DELETE', /^\/api\/projects\/[\w-]+\/defects\/[\w-]+$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/healing\/(analyse|heal-\d+\/(apply|reject|revert))$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/tickets\/[\w-]+\/(sync|transition)$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/testcases\/[\w-]+\/quarantine$/, 'run'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],

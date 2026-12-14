@@ -41,6 +41,7 @@ export function projectRunRequest(p: Project, b: Record<string, any>, actor: str
     targetUrl: b.envId ? undefined : (b.targetUrl || p.baseUrl || undefined),
     types, tcIds,
     approvedOnly: b.approvedOnly !== false,
+    includeQuarantined: !!b.includeQuarantined,
     workers: Number(b.workers) || 2,
     retries: b.retries === undefined ? 1 : Number(b.retries),
     headed: !!b.headed,
@@ -272,3 +273,10 @@ runApi.post('/delivery/pr', h(async (req, res) => {
   return { branch, commit, pr, files: files.length };
 }));
 
+
+/** Links a logged defect to a manual result (run + case) and to the case's last manual result. */
+export function linkManualDefect(pid: string, manualRunId: string | undefined, tcId: string, key: string) {
+  if (manualRunId) manualStore(pid).update((d) => { const r = d.runs.find((x) => x.id === manualRunId); const res = r?.results[tcId]; if (res) res.defect = key; });
+  const c = testCases.list(pid).find((x) => x.id === tcId);
+  if (c?.lastManual) testCases.recordManual(pid, tcId, { ...c.lastManual, defect: key });
+}

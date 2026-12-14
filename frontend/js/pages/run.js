@@ -1,6 +1,7 @@
 // Run detail: live progress, per-test steps / errors / attachments / logs, trace viewer, retest, abort.
 import { $, $$, api, html, icon, render, on, busy, empty, fmtAgo, fmtMs, runBadge, resultBar, badge, onSocket, subscribeRun, raw, esc, confirmDialog, debounce } from '../lib.js';
-import { can } from '../state.js';
+import { can, pp } from '../state.js';
+import { openDefectDialog } from '../components/defect-dialog.js';
 
 const OUTCOME = (t) => (t.state !== 'done' ? (t.state === 'queued' ? 'queued' : 'running') : t.outcome === 'flaky' ? 'flaky' : t.status === 'skipped' || t.outcome === 'skipped' ? 'skipped' : t.status === 'passed' ? 'passed' : 'failed');
 const ICON = { passed: ['check_circle', 'ok'], failed: ['cancel', 'err'], flaky: ['change_circle', 'warn'], skipped: ['remove_circle', 'muted'], running: ['progress_activity', 'info'], queued: ['schedule', 'muted'] };
@@ -86,6 +87,7 @@ export default async function runPage(root, ctx) {
         <span class="muted body-sm">${t.titlePath.slice(0, -1).join(' › ')} · ${t.project}${t.duration ? ` · ${fmtMs(t.duration)}` : ''}</span>
         <span class="row wrap gap-xs" style="margin-top:4px">${t.tags.map((g) => html`<span class="chip mono-sm">${g}</span>`)}</span></div>
         ${tc ? html`<a class="btn sm" href="#/repository?id=${tc}">${icon('inventory_2', 'sm')} ${tc}</a>` : ''}${badge(o)}</div>
+      ${o === 'failed' && can('run') ? html`<div class="row gap-sm" style="margin-bottom:12px">${run.request.bdd && tc ? html`<button class="btn sm" data-heal>${icon('healing', 'sm')} Heal</button>` : ''}<button class="btn sm" data-bug>${icon('bug_report', 'sm')} Log bug</button></div>` : ''}
       ${o === 'running' && frame?.testId === t.id ? html`<img src="data:image/jpeg;base64,${frame.data}" alt="Live browser view" style="max-width:100%;max-height:320px;border:1px solid var(--outline-variant);border-radius:var(--r);margin-bottom:12px">` : ''}
       ${at?.errors.length ? html`<div class="label-md muted" style="margin:8px 0 4px">Error</div>${at.errors.map((e) => html`<pre class="term" style="margin:0 0 8px;max-height:240px">${e.message}${e.snippet ? '\n\n' + e.snippet : ''}</pre>`)}` : ''}
       ${t.attempts.length > 1 ? html`<div class="muted body-sm" style="margin-bottom:8px">${icon('replay', 'sm')} ${t.attempts.length} attempts: ${t.attempts.map((a) => a.status ?? '…').join(' → ')}</div>` : ''}
@@ -100,6 +102,8 @@ export default async function runPage(root, ctx) {
   on(root, 'click', '[data-test]', (_e, b) => { selected = b.dataset.test; tab = 'test'; drawTests(); drawDetail(); });
   on(root, 'click', '[data-filter] button', (_e, b) => { filter = b.dataset.v; $$('[data-filter] button', root).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); drawTests(); });
   on(root, 'click', '[data-tab]', (_e, b) => { tab = b.dataset.tab; drawDetail(); });
+  on(root, 'click', '[data-bug]', () => openDefectDialog({ runId: id, testId: selected }));
+  on(root, 'click', '[data-heal]', (_e, b) => busy(b, async () => { const h = await api(pp('/healing/analyse'), { method: 'POST', body: { runId: id, testId: selected } }); ctx.navigate(`/healing?id=${h.id}`); }));
   on(root, 'click', '[data-abort]', async (_e, b) => { if (await confirmDialog('Abort this run?', 'Running tests stop immediately.', { confirmLabel: 'Abort' })) busy(b, () => api(`/runs/${id}/abort`, { method: 'POST' }), 'Abort requested'); });
   on(root, 'click', '[data-retest]', (_e, b) => busy(b, async () => { const r = await api(`/runs/${id}/retest`, { method: 'POST', body: {} }); ctx.navigate(`/runs/${r.id}`); }, (r) => 'Retest started'));
 

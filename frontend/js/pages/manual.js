@@ -3,6 +3,7 @@
 import { $, $$, api, html, icon, render, on, busy, empty, fmtAgo, modal, toast, resultBar, badge, confirmDialog } from '../lib.js';
 import { state, pp, can } from '../state.js';
 import { TYPE_LABEL } from './project-wizard.js';
+import { openDefectDialog } from '../components/defect-dialog.js';
 
 const RES = [['pass', 'Pass', 'check_circle', 'ok'], ['fail', 'Fail', 'cancel', 'err'], ['blocked', 'Blocked', 'block', 'warn'], ['skipped', 'Skip', 'remove_circle', 'muted']];
 const RES_ICON = Object.fromEntries(RES.map(([v, , ic, cls]) => [v, [ic, cls]]));
@@ -60,7 +61,7 @@ export default async function manual(root, ctx) {
           ${st.map((s, i) => html`<tr><td class="mono-sm muted">${i + 1}</td><td class="body-sm" style="white-space:pre-wrap">${s.action}</td><td class="body-sm muted" style="white-space:pre-wrap">${s.expected || '–'}</td>
             <td><div class="seg" data-step="${i}">${RES.slice(0, 3).map(([v, l, ic]) => html`<button type="button" data-v="${v}" aria-pressed="${stepRes[i] === v}" title="${l}" ${locked ? 'disabled' : ''}>${icon(ic, 'sm')}</button>`)}</div></td></tr>`)}</tbody></table>
         <div class="grid g2"><div class="field"><label>Notes / actual result</label><textarea class="textarea" rows="3" data-notes ${locked ? 'disabled' : ''}>${prev?.notes ?? ''}</textarea></div>
-          <div class="field"><label>Defect</label><input class="input" data-defect placeholder="e.g. ACME-142" value="${prev?.defect ?? ''}" ${locked ? 'disabled' : ''}><span class="hint">Link an existing bug, or log one from Defects.</span></div></div>
+          <div class="field"><label>Defect</label><input class="input" data-defect placeholder="e.g. ACME-142" value="${prev?.defect ?? ''}" ${locked ? 'disabled' : ''}><span class="hint">Link an existing bug, or <a href="#" data-log-bug>log a new one</a>.</span></div></div>
       </div>
       <div class="card-foot"><span class="grow"></span>${locked ? html`<span class="muted body-sm">${current.status === 'closed' ? 'This run is closed.' : 'Read-only access.'}</span>`
         : html`${RES.map(([v, l, ic]) => html`<button class="btn ${v === 'pass' ? 'primary' : v === 'fail' ? 'danger' : ''}" data-result="${v}">${icon(ic, 'sm')} ${l}</button>`)}`}</div>`);
@@ -91,11 +92,17 @@ export default async function manual(root, ctx) {
     const idx = current.cases.findIndex((c) => c.id === caseId);
     const ordered = [...current.cases.slice(idx + 1), ...current.cases.slice(0, idx)];
     const next = ordered.find((c) => !current.results[c.id]);
-    if (result === 'fail' && !$('[data-defect]', root).value.trim()) toast(html`Case failed. <a href="#/defects?tc=${caseId}">Log a bug</a> to track it.`, 'warning');
+    const failedCase = result === 'fail' && !$('[data-defect]', root).value.trim() ? caseId : null;
     caseId = next?.id ?? current.cases[idx + 1]?.id ?? caseId;
     drawHead(); drawCases(); drawExec();
-    if (!next) toast('All cases in this run have a result. Close the run when you are done.', 'success');
+    if (failedCase && (await confirmDialog('Log a bug for this failure?', 'The report is prefilled with the case steps and your notes.', { confirmLabel: 'Log bug', danger: false }))) await logBug(failedCase, r.results[failedCase]?.notes);
+    else if (!next) toast('All cases in this run have a result. Close the run when you are done.', 'success');
   }));
+  const logBug = async (tcId, notes) => {
+    const d = await openDefectDialog({ tcId, notes, manualRunId: current.id, environment: current.environment });
+    if (d) await select(current.id).then(() => { caseId = tcId; drawCases(); drawExec(); });
+  };
+  on(root, 'click', '[data-log-bug]', (e) => { e.preventDefault(); logBug(caseId, $('[data-notes]', root).value); });
   on(root, 'click', '[data-close]', (_e, b) => busy(b, async () => {
     const reopen = current.status === 'closed';
     if (!reopen && current.counts.pending && !(await confirmDialog('Close with pending cases?', `${current.counts.pending} case(s) have no result yet.`, { confirmLabel: 'Close run', danger: false }))) return;

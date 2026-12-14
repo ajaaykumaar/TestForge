@@ -9,6 +9,8 @@ import { casesCsv, casesMarkdown, casesXlsx, featuresZip, postmanCollection, scr
 import { slug } from '../services/bdd';
 import type { ExportTarget } from '../lib/export-templates';
 import { projectOf, projectScope } from './core';
+import { defects } from '../services/defects';
+import { runs } from '../services/runs';
 
 export const tcApi = express.Router({ mergeParams: true });
 tcApi.use(projectScope);
@@ -97,5 +99,12 @@ tcApi.get('/exports/postman', h((req, res) => {
 tcApi.get('/overview', h((_req, res) => {
   const p = projectOf(res);
   const s = testCases.summary(p.id);
-  return { testCases: s, defects: { open: 0, critical: 0 }, workload: [] as { name: string; open: number; done: number }[] };
+  const d = defects.summary(p.id);
+  // Workload: who owns which cases (review pipeline) and who executed what in the last 7 days.
+  const since = Date.now() - 7 * 86_400_000;
+  const people = new Map<string, { name: string; open: number; done: number; runs: number }>();
+  const person = (n: string) => { const x = people.get(n) ?? { name: n, open: 0, done: 0, runs: 0 }; people.set(n, x); return x; };
+  for (const c of testCases.list(p.id)) if (c.assignee) { const x = person(c.assignee); if (['draft', 'reviewed'].includes(c.status)) x.open++; else if (c.status === 'approved') x.done++; }
+  for (const r of runs.list(300, p.id)) if (r.createdAt >= since && r.request.actor && !['scheduler', 'local', 'ci-webhook'].includes(r.request.actor)) person(r.request.actor).runs++;
+  return { testCases: s, defects: { open: d.open, critical: d.critical, bySeverity: d.bySeverity }, workload: [...people.values()].sort((a, b) => b.open + b.runs - (a.open + a.runs)).slice(0, 12) };
 }));

@@ -188,6 +188,8 @@ async function route() {
   if (!old) return;
   try { cleanup?.(); } catch { /* ignore */ }
   cleanup = null;
+  // Drawers, dialogs and menus belong to the page that opened them.
+  document.querySelectorAll('.drawer, .drawer-overlay, .overlay, .menu').forEach((el) => el.remove());
   // A fresh element per navigation: pages attach delegated listeners to their root, and those must not outlive the page.
   const page = old.cloneNode(false);
   old.replaceWith(page);

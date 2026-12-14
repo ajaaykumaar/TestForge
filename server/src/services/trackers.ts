@@ -7,7 +7,7 @@
  */
 import { config } from '../config';
 import {
-  checkJiraUrl, FIELD_RE, githubBugBody, githubEpicRef, githubItem, ISSUE_KEY_RE, jiraBugBody, jiraItem, labelNames,
+  checkJiraUrl, FIELD_RE, markdownToAdf, githubBugBody, githubEpicRef, githubItem, ISSUE_KEY_RE, jiraBugBody, jiraItem, labelNames,
   PROJECT_KEY_RE, REPO_RE, TRACKER_IDS, type BugInput, type TrackerId, type TrackerItem,
 } from '../lib/trackers';
 import { bugReport, findingsOf } from './findings';
@@ -213,6 +213,77 @@ export async function importStories(id: string, input: { epic: string; stories?:
 
 // ── Bugs from exploratory findings ──────────────────────────────────
 export const filedBugs = (runId: string) => bugs.forRun(runId);
+
+// ── Generic issue operations (defects, ticket closing, assignment) ──
+export const trackerReady = (id: string) => ready(id);
+
+/** GitHub keys are <prefix>-<number>; returns the issue number or throws. */
+function ghNumber(key: string) {
+  const c = ghCfg();
+  const m = new RegExp(`^${c.keyPrefix}-(\\d{1,7})$`).exec(key.toUpperCase());
+  if (!m) throw new TrackerError(`${key} is not a GitHub issue key (${c.keyPrefix}-<number>)`);
+  return Number(m[1]);
+}
+const jiraKey = (key: string) => {
+  if (!ISSUE_KEY_RE.test(key.toUpperCase())) throw new TrackerError(`${key} is not a Jira issue key (ABC-123)`);
+  return key.toUpperCase();
+};
+
+/** Creates a bug (or any issue) in the tracker. */
+export async function createIssue(trackerId: string, bug: BugInput): Promise<{ key: string; url: string }> {
+  const t = ready(trackerId);
+  if (t === 'jira') {
+    const c = jiraCfg();
+    const out = await jira<{ key: string }>('POST', `/rest/api/${jiraApi()}/issue`, jiraBugBody(c.project, c.bugType, bug, jiraApi()));
+    return { key: out.key, url: `${checkJiraUrl(c.baseUrl, EXTRA_HOSTS())}/browse/${out.key}` };
+  }
+  const c = ghCfg();
+  const out = await gh<{ number: number; html_url: string }>('POST', '/issues', githubBugBody({ ...bug, labels: [...new Set([...c.bugLabels, ...bug.labels])] }));
+  return { key: `${c.keyPrefix}-${out.number}`, url: out.html_url };
+}
+
+export async function commentIssue(trackerId: string, key: string, markdown: string) {
+  const t = ready(trackerId);
+  if (t === 'jira') {
+    const body = jiraApi() === '3' ? { body: markdownToAdf(markdown) } : { body: markdown };
+    await jira('POST', `/rest/api/${jiraApi()}/issue/${jiraKey(key)}/comment`, body);
+  } else {
+    await gh('POST', `/issues/${ghNumber(key)}/comments`, { body: markdown.slice(0, 60000) });
+  }
+}
+
+/** Current status, normalised to a category: todo | in-progress | done. */
+export async function issueStatus(trackerId: string, key: string): Promise<{ status: string; category: 'todo' | 'in-progress' | 'done'; assignee?: string }> {
+  const t = ready(trackerId);
+  if (t === 'jira') {
+    const out = await jira<{ fields: { status?: { name: string; statusCategory?: { key: string } }; assignee?: { displayName?: string } } }>('GET', `/rest/api/${jiraApi()}/issue/${jiraKey(key)}?fields=status,assignee`);
+    const cat = out.fields.status?.statusCategory?.key;
+    return { status: out.fields.status?.name ?? 'Unknown', category: cat === 'done' ? 'done' : cat === 'indeterminate' ? 'in-progress' : 'todo', assignee: out.fields.assignee?.displayName };
+  }
+  const out = await gh<{ state: string; state_reason?: string; assignee?: { login: string } }>('GET', `/issues/${ghNumber(key)}`);
+  return { status: out.state === 'closed' ? `closed${out.state_reason ? ` (${out.state_reason})` : ''}` : 'open', category: out.state === 'closed' ? 'done' : 'todo', assignee: out.assignee?.login };
+}
+
+/**
+ * Moves an issue to done (close) or back to open / in progress, with an optional evidence comment.
+ * Jira: the first available transition whose target status category matches; GitHub: close / reopen.
+ */
+export async function transitionIssue(trackerId: string, key: string, to: 'done' | 'in-progress' | 'todo', comment?: string) {
+  const t = ready(trackerId);
+  if (comment) await commentIssue(t, key, comment);
+  if (t === 'jira') {
+    const k = jiraKey(key);
+    const { transitions } = await jira<{ transitions: { id: string; name: string; to: { name: string; statusCategory?: { key: string } } }[] }>('GET', `/rest/api/${jiraApi()}/issue/${k}/transitions`);
+    const want = to === 'done' ? 'done' : to === 'in-progress' ? 'indeterminate' : 'new';
+    const tr = transitions.find((x) => x.to.statusCategory?.key === want);
+    if (!tr) throw new TrackerError(`No Jira transition from the current status of ${k} to a "${to}" status. Available: ${transitions.map((x) => x.name).join(', ') || 'none'}`);
+    await jira('POST', `/rest/api/${jiraApi()}/issue/${k}/transitions`, { transition: { id: tr.id } });
+    return { key: k, status: tr.to.name };
+  }
+  const n = ghNumber(key);
+  await gh('PATCH', `/issues/${n}`, to === 'done' ? { state: 'closed', state_reason: 'completed' } : { state: 'open' });
+  return { key, status: to === 'done' ? 'closed' : 'open' };
+}
 
 export async function fileBug(trackerId: string, runId: string, findingId: string, actor: string) {
   const t = ready(trackerId);
