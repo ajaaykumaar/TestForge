@@ -309,6 +309,7 @@ export function checkRequest(
   // CI trigger hook (which has its own TF_TRIGGER_TOKEN).
   const p = req.path;
   const isPublic = p === '/' || /^\/[a-z-]+\/[A-Za-z]+\.html$/.test(p) || p.startsWith('/app/')
+    || p.startsWith('/css/') || p.startsWith('/js/') || p.startsWith('/vendor/')
     || p === '/api/auth/login' || p === '/api/auth/logout' || p === '/api/auth/status'
     || p === '/api/health' || p === '/api/hooks/trigger';
   if (isPublic) return { ok: true, principal };

@@ -13,7 +13,7 @@ import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { config, DATA_DIR, FRAMEWORK_DIR, FRONTEND_DIR, RUNS_DIR } from './config';
+import { config, DATA_DIR, FRAMEWORK_DIR, FRONTEND_DIR, ROOT_DIR, RUNS_DIR } from './config';
 import { hub } from './lib/hub';
 import { audit } from './lib/audit';
 import { writeJsonAtomic } from './lib/json-store';
@@ -128,7 +128,22 @@ function serveScreen(dir: string, file: string, res: express.Response) {
   res.type('html').set('Cache-Control', 'no-store').send(html);
 }
 
-app.get('/', (_req, res) => res.redirect('/dashboard/Dashboard.html'));
+// ── Single-page workspace (docs/design.md). Legacy Stitch screens stay reachable until Part 10. ──
+const NODE_MODULES = path.join(ROOT_DIR, 'node_modules');
+const SPA_CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
+  "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self' ws: wss:", "frame-src 'self'",
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'self'",
+].join('; ');
+app.get('/', (_req, res) => {
+  res.set({ 'Content-Security-Policy': SPA_CSP, 'Cache-Control': 'no-store' }).sendFile(path.join(FRONTEND_DIR, 'index.html'));
+});
+app.use('/css', express.static(path.join(FRONTEND_DIR, 'css'), { maxAge: 0 }));
+app.use('/js', express.static(path.join(FRONTEND_DIR, 'js'), { maxAge: 0 }));
+for (const pkg of ['red-hat-text', 'instrument-sans', 'red-hat-mono']) {
+  app.use('/vendor/fonts', express.static(path.join(NODE_MODULES, '@fontsource', pkg, 'files'), { immutable: true, maxAge: '30d' }));
+}
+app.use('/vendor/icons', express.static(path.join(NODE_MODULES, 'material-symbols'), { immutable: true, maxAge: '30d' }));
 app.get('/:dir/:file', (req, res, next) => {
   const { dir, file } = req.params;
   if (!SCREENS[dir] || !file.endsWith('.html')) return next();

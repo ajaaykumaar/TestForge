@@ -1,0 +1,36 @@
+/* TestForge design tokens — generated from docs/design.md. Change design.md first, then mirror here. */
+@font-face { font-family: 'Red Hat Text'; font-weight: 400; font-display: swap; src: url('/vendor/fonts/red-hat-text-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Red Hat Text'; font-weight: 500; font-display: swap; src: url('/vendor/fonts/red-hat-text-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Red Hat Text'; font-weight: 600; font-display: swap; src: url('/vendor/fonts/red-hat-text-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Instrument Sans'; font-weight: 400; font-display: swap; src: url('/vendor/fonts/instrument-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Instrument Sans'; font-weight: 500; font-display: swap; src: url('/vendor/fonts/instrument-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Instrument Sans'; font-weight: 600; font-display: swap; src: url('/vendor/fonts/instrument-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Red Hat Mono'; font-weight: 400; font-display: swap; src: url('/vendor/fonts/red-hat-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Red Hat Mono'; font-weight: 500; font-display: swap; src: url('/vendor/fonts/red-hat-mono-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Material Symbols Outlined'; font-weight: 100 700; font-display: block; src: url('/vendor/icons/material-symbols-outlined.woff2') format('woff2'); }
+
+:root {
+  color-scheme: dark;
+  /* colors */
+  --primary: #10B981; --on-primary: #022C22; --primary-container: #064E3B; --on-primary-container: #6EE7B7;
+  --secondary: #38BDF8; --on-secondary: #082F49; --secondary-container: #0C4A6E; --on-secondary-container: #7DD3FC;
+  --success: #10B981; --success-container: #064E3B; --on-success-container: #6EE7B7;
+  --warning: #F59E0B; --on-warning: #451A03; --warning-container: #451A03; --on-warning-container: #FCD34D;
+  --error: #FB7185; --on-error: #4C0519; --error-container: #4C0519; --on-error-container: #FDA4AF;
+  --background: #020617; --surface: #020617;
+  --surface-low: #0B1120; --surface-container: #0F172A; --surface-high: #1E293B; --surface-highest: #334155;
+  --on-surface: #F8FAFC; --on-surface-variant: #94A3B8;
+  --outline: #475569; --outline-variant: #1E293B;
+  /* type */
+  --font-headline: 'Red Hat Text', system-ui, sans-serif;
+  --font-body: 'Instrument Sans', system-ui, sans-serif;
+  --font-mono: 'Red Hat Mono', ui-monospace, 'Cascadia Mono', monospace;
+  /* spacing */
+  --g-xs: 4px; --g-sm: 8px; --g-md: 12px; --g-lg: 16px; --g-xl: 24px; --section: 32px; --page-margin: 24px;
+  /* shape */
+  --r-sm: 4px; --r: 6px; --r-md: 8px; --r-lg: 12px; --r-full: 9999px;
+  /* motion */
+  --t-state: 100ms ease-out; --t-enter: 180ms cubic-bezier(0.2, 0, 0, 1);
+  /* layout */
+  --nav-w: 240px; --topbar-h: 48px; --chat-w: 400px;
+}

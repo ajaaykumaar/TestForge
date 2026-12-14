@@ -176,12 +176,19 @@ motion:
 
 ## Components
 
-Component implementations live as individual HTML sticker sheet files in
-`components/`. Each file contains the canonical, styled HTML components with
-`<!-- COMPONENT: name -->` comment markers. Read each file before use.
+Tokens are mirrored in `frontend/css/tokens.css`; every component is a class in
+`frontend/css/app.css`. The living sticker sheet is the in-app route `#/styleguide`
+(`frontend/js/pages/styleguide.js`): copy markup from there instead of inventing styles.
 
-- **Badge** → `@components/badge.html` — `badge-numeric`, `badge-dot`
-- **Button** → `@components/button.html` — `button-primary`, `button-icon`, `button-with-icon`
-- **Card** → `@components/card.html` — `card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`
-- **Input Field** → `@components/input-field.html` — `input-field-text`, `input-field-icon`
-- **Table** → `@components/table.html` — `table-standard`, `table-interactive`, `table-selectable`
+- **Badge**: `.badge` (`.pass` `.fail` `.flaky` `.running`), `.badge.numeric`, `.dot`, `.chip`
+- **Button**: `.btn` (`.primary` `.secondary` `.ghost` `.danger`), `.btn.icon-only`, `.btn.sm`
+- **Card**: `.card` + `.card-head` / `.card-body` / `.card-foot`, `.card.interactive`, `.kpi`
+- **Input field**: `.field` + `.input` / `.select` / `.textarea`, `.input-icon`, `.switch`, `.seg`, `.choice`
+- **Table**: `.table-wrap` + `table.table` (`.interactive`), sticky headers
+- **Overlays**: `modal()`, `drawer()`, `menu()`, `toast()` in `frontend/js/lib.js`
+
+### Layout rule: minimal page scroll
+
+The shell fills the viewport (`.app`). Pages put long content into panels that scroll on their own
+(`.card-body.scroll`, `.table-wrap`, `.split`) and open details in a right-hand drawer rather than a new page.
+A page should fit a 1440×900 screen without scrolling the whole page.

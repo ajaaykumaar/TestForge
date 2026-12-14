@@ -12,9 +12,13 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
+    "@fontsource/instrument-sans": "^5.3.1",
+    "@fontsource/red-hat-mono": "^5.3.1",
+    "@fontsource/red-hat-text": "^5.3.1",
     "croner": "^9.0.0",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
+    "material-symbols": "^0.51.0",
     "pdfjs-dist": "^6.5.438",
     "ws": "^8.18.0"
   },
