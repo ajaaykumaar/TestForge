@@ -67,7 +67,7 @@ export const deviceLab = {
     const entry = { ...validateCustomDevice(input, deviceLab.catalogue().map((d) => d.id)), addedAt: new Date().toISOString(), addedBy: actor };
     store.update((d) => { d.custom.push(entry); });
     await notifications.push({
-      kind: 'device', title: `New device added: ${entry.name}`, link: '/test-matrix-runner/TestMatrixRunner.html#device-lab',
+      kind: 'device', title: `New device added: ${entry.name}`, link: '/#/device-lab',
       body: `${actor} added ${entry.name} (${entry.platform}, ${entry.formFactor}, ${entry.descriptor.viewport.width}×${entry.descriptor.viewport.height} @${entry.descriptor.deviceScaleFactor}x, ${entry.engine}). It is available in the Device Lab for web runs.`,
     });
     return entry;
@@ -90,7 +90,7 @@ export const deviceLab = {
     const fresh = newIds(known, ids).map((id) => playwrightProfiles().find((p) => p.id === id)!).filter((p) => p.orientation === 'portrait');
     if (fresh.length) {
       await notifications.push({
-        kind: 'device', title: `${fresh.length} new device profile${fresh.length > 1 ? 's' : ''} available`, link: '/test-matrix-runner/TestMatrixRunner.html#device-lab',
+        kind: 'device', title: `${fresh.length} new device profile${fresh.length > 1 ? 's' : ''} available`, link: '/#/device-lab',
         body: `Playwright now emulates: ${fresh.map((p) => p.name).join(', ')}. Add them to your QA agents and nightly runs where they matter.`,
       });
     }
@@ -156,7 +156,7 @@ export const deviceLab = {
       const fresh = newIds(known, unique.map((t) => t.id)).map((id) => unique.find((t) => t.id === id)!).filter((t) => !(t.kind === 'emulator' && t.id.startsWith('adb-')));
       if (fresh.length) {
         await notifications.push({
-          kind: 'device', title: `${fresh.length} new app-testing device${fresh.length > 1 ? 's' : ''} found`, link: '/test-matrix-runner/TestMatrixRunner.html#device-lab',
+          kind: 'device', title: `${fresh.length} new app-testing device${fresh.length > 1 ? 's' : ''} found`, link: '/#/device-lab',
           body: fresh.slice(0, 15).map((t) => `${t.name} · ${t.kind}${t.provider === 'browserstack' ? ' (BrowserStack)' : ''}`).join('\n') + (fresh.length > 15 ? `\n…and ${fresh.length - 15} more` : ''),
         });
       }

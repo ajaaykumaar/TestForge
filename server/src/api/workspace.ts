@@ -13,6 +13,9 @@ import { users } from '../services/users';
 import { projectOf, projectScope } from './core';
 import { isMobile, type Project } from '../services/projects';
 import { agents } from '../services/agents';
+import { runs, runSummary } from '../services/runs';
+import { environments } from '../services/settings';
+import { findingsOf } from '../services/findings';
 
 export const workspaceApi = express.Router({ mergeParams: true });
 workspaceApi.use(projectScope);
@@ -119,3 +122,45 @@ workspaceApi.patch('/agents/:id', h((req, res) => { agentOf(projectOf(res), Stri
 workspaceApi.delete('/agents/:id', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); agents.remove(String(req.params.id)); return { ok: true }; }));
 workspaceApi.post('/agents/:id/run', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); res.status(202); return agents.run(String(req.params.id), actorName(res)); }));
 workspaceApi.post('/agents/:id/abort', h((req, res) => { agentOf(projectOf(res), String(req.params.id)); return agents.abort(String(req.params.id)); }));
+
+// ── Exploratory testing (web projects): a seeded crawler + fuzzer per role, findings become defects ──
+workspaceApi.get('/explore', h((_req, res) => {
+  const p = projectOf(res);
+  return runs.list(200, p.id).filter((r) => r.request.explore).slice(0, 40).map((r) => {
+    let counts = { critical: 0, major: 0, minor: 0 };
+    if (!['queued', 'running'].includes(r.status)) { try { counts = findingsOf(r.id).counts; } catch { /* no findings */ } }
+    return { ...runSummary(r), explore: r.request.explore, findings: counts };
+  });
+}));
+workspaceApi.get('/explore/:runId', h((req, res) => {
+  const p = projectOf(res);
+  const r = runs.get(String(req.params.runId));
+  if (!r || r.request.projectId !== p.id || !r.request.explore) throw new HttpError(404, 'Exploratory run not found in this project');
+  return findingsOf(r.id);
+}));
+workspaceApi.post('/explore', h((req, res) => {
+  const p = projectOf(res);
+  if (isMobile(p)) throw new HttpError(400, 'Exploratory testing crawls web pages; it is not available for native app projects.');
+  const b = req.body ?? {};
+  const envRec = b.envId ? environments.get(String(b.envId)) : undefined;
+  if (b.envId && !envRec) throw new HttpError(400, `Unknown environment "${b.envId}"`);
+  if (!envRec && !p.baseUrl) throw new HttpError(400, 'Set the project base URL (Settings › Project settings) or pick an environment.');
+  const roles = (Array.isArray(b.roles) ? b.roles : ['anonymous']).filter((r: string) => ['anonymous', 'customer', 'admin'].includes(r));
+  const start = (Array.isArray(b.start) ? b.start : String(b.start ?? '/').split(/[\s,]+/)).map((s: string) => s.trim()).filter((s: string) => /^\/[\w\-./?=&%]*$/.test(s)).slice(0, 10);
+  const readOnly = envRec?.readOnly ?? false;
+  const explore = {
+    roles: roles.length ? roles : ['anonymous'], start: start.length ? start : ['/'],
+    maxPages: Math.min(200, Math.max(1, Number(b.maxPages) || 25)), maxActionsPerPage: Math.min(50, Math.max(1, Number(b.maxActionsPerPage) || 8)),
+    fuzz: b.fuzz !== false, a11y: b.a11y !== false,
+    allowDestructive: !readOnly && b.allowDestructive === true, seed: Number.isFinite(Number(b.seed)) && b.seed !== '' && b.seed != null ? Number(b.seed) : Math.floor(Math.random() * 1e6),
+    slowPageMs: Number(b.slowPageMs) || undefined,
+  };
+  const run = runs.start({
+    projectId: p.id, envId: envRec?.id, targetUrl: envRec ? undefined : p.baseUrl, files: ['tests/explore/explore.spec.ts'],
+    projects: [['chromium', 'firefox', 'webkit'].includes(b.browser) ? b.browser : 'chromium'],
+    workers: Math.min(3, explore.roles.length), retries: 0, trace: 'retain-on-failure', explore,
+    label: `Exploratory · ${explore.roles.join(', ')} · seed ${explore.seed}`, trigger: 'Exploratory testing', actor: actorName(res),
+  });
+  res.status(202);
+  return { id: run.id, status: run.status, seed: explore.seed, readOnly };
+}));

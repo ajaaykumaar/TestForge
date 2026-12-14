@@ -84,7 +84,7 @@ export function toTeams(n: Notice) {
 export const render = (id: ChatId, n: Notice) => (id === 'gchat' ? toGoogleChat(n) : toTeams(n));
 
 // ── Notices ─────────────────────────────────────────────────────────
-const reportUrl = (base: string | undefined, runId: string) => (base ? [{ label: 'Open report', url: `${base}/reports-coverage/ReportsCoverage.html?run=${encodeURIComponent(runId)}` }] : []);
+const reportUrl = (base: string | undefined, runId: string) => (base ? [{ label: 'Open report', url: `${base}/#/runs/${encodeURIComponent(runId)}` }] : []);
 
 export function prNotice(p: { repo: string; number: number; url: string; updated: boolean; draft: boolean; story: { key: string; title: string; sprint: string; epic: string }; files: number; raisedBy?: string; lastRun?: { status: string; passed: number; failed: number; flaky: number } | null }): Notice {
   return {

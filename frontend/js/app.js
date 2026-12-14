@@ -74,6 +74,7 @@ function setupScreen() {
     <div class="field"><label for="em">Email</label><input id="em" class="input" type="email" name="email"></div>
     <div class="field"><label for="p1">Password</label><input id="p1" class="input" type="password" name="password" autocomplete="new-password" required><span class="hint">At least 10 characters.</span></div>
     <div class="field"><label for="p2">Confirm password</label><input id="p2" class="input" type="password" name="confirm" autocomplete="new-password" required></div>
+    ${['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? '' : html`<div class="field"><label for="st">Setup token</label><input id="st" class="input mono" type="password" name="setupToken" autocomplete="off"><span class="hint">You are not on the server machine: enter the TF_API_TOKEN from the server's environment.</span></div>`}
     <button class="btn primary" type="submit">Create admin and continue</button>`);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

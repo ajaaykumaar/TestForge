@@ -8,7 +8,7 @@ export const SEVERITY_OPTIONS = [['critical', 'Critical: blocks release / data l
 /** @param {{ runId?: string, testId?: string, tcId?: string, notes?: string, manualRunId?: string, environment?: string }} from */
 export async function openDefectDialog(from = {}) {
   const [draft, meta] = await Promise.all([
-    from.runId || from.tcId ? api(pp('/defects/draft'), { method: 'POST', body: from }) : Promise.resolve({ title: '', description: '', severity: 'minor', tcIds: [], source: { kind: 'entry' } }),
+    from.draft ? Promise.resolve(from.draft) : from.runId || from.tcId ? api(pp('/defects/draft'), { method: 'POST', body: from }) : Promise.resolve({ title: '', description: '', severity: 'minor', tcIds: [], source: { kind: 'entry' } }),
     api(pp('/defects')),
   ]);
   const ready = meta.trackers.filter((t) => t.ready);

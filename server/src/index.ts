@@ -1,9 +1,7 @@
 /**
  * TestForge control plane.
- *   /                      → redirect to the Stitch dashboard
- *   /<screen>/<File>.html  → original Stitch HTML, served unmodified except: inline demo scripts are
- *                            removed and the screen's bridge module (/app/<screen>.js) is injected.
- *   /app/*                 → frontend bridge modules (live data wiring)
+ *   /                      → the QA workspace (single-page app, frontend/index.html + /js, /css)
+ *   :adminPort /           → the Admin console (frontend/admin.html), same API and sessions
  *   /api/*                 → REST API (runs, baselines, catalog, AI specs, work items, GitHub PRs, envs, secrets)
  *   /ws                    → WebSocket event stream
  *   /artifacts/<runId>/*   → screenshots, videos, traces, HTML report per run
@@ -29,13 +27,14 @@ import { runApi } from './api/project-runs';
 import { qualityApi } from './api/quality';
 import { workspaceApi } from './api/workspace';
 import { adminApi } from './api/admin';
+import { buildOpenApi, postmanFrom } from './lib/openapi';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
 import { syncDigests } from './services/chat';
 import { deviceLab, startDeviceWatch } from './services/devices';
-import { runs } from './services/runs';
+import { runs, runProject } from './services/runs';
 
 const app = express();
 app.disable('x-powered-by');
@@ -106,13 +105,15 @@ app.get('/api/auth/status', (req, res) => {
  */
 app.post('/api/auth/setup', express.json({ limit: '4kb' }), (req, res) => {
   if (AUTH_OFF || users.count() > 0) return res.status(409).json({ error: 'Setup is already complete. Sign in instead.' });
-  const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/, '');
+  // In containers the browser is never on loopback: the TF_API_TOKEN admin token (header or form field) proves ownership.
+  const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/, '') || String(req.body?.setupToken ?? '');
   const adminToken = !!bearer && tokenEntryFor(bearer, policy)?.role === 'admin';
   if (!isLoopback(req.socket.remoteAddress) && !adminToken) {
     return res.status(403).json({ error: 'Create the first admin from the server itself (http://localhost), or send the TF_API_TOKEN admin token.' });
   }
   try {
-    const u = users.create({ ...req.body, role: 'admin', projects: ['*'] }, 'setup');
+    const { setupToken: _t, ...input } = req.body ?? {};
+    const u = users.create({ ...input, role: 'admin', projects: ['*'] }, 'setup');
     const rec = users.get(u.id)!;
     const sid = policy.sessions.create({ fp: userFingerprint(rec) });
     setSessionCookie(req, res, sid);
@@ -160,27 +161,7 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-const STITCH_DIR = path.join(FRONTEND_DIR, 'stitch');
-const SCREENS: Record<string, string> = {
-  'dashboard': 'dashboard',
-  'test-matrix-runner': 'runner',
-  'test-cases-suites': 'cases',
-  'live-execution-trace': 'live',
-  'reports-coverage': 'reports',
-  'environments-ci-config': 'environments',
-};
-
-/** Serves a Stitch screen: keeps markup + Tailwind config, swaps the static demo script for the live bridge. */
-function serveScreen(dir: string, file: string, res: express.Response) {
-  const abs = path.join(STITCH_DIR, dir, file);
-  if (!abs.startsWith(STITCH_DIR) || !fs.existsSync(abs)) return res.status(404).send('Not found');
-  const html = fs.readFileSync(abs, 'utf8')
-    .replace(/<script>[\s\S]*?<\/script>/g, '') // bare inline demo scripts only (tailwind config has an id, CDN has src)
-    .replace('</body>', `  <script type="module" src="/app/${SCREENS[dir]}.js"></script>\n</body>`);
-  res.type('html').set('Cache-Control', 'no-store').send(html);
-}
-
-// ── Single-page workspace (docs/design.md). Legacy Stitch screens stay reachable until Part 10. ──
+// ── Single-page workspace (docs/design.md) ──
 const NODE_MODULES = path.join(ROOT_DIR, 'node_modules');
 const SPA_CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
@@ -196,12 +177,23 @@ for (const pkg of ['red-hat-text', 'instrument-sans', 'red-hat-mono']) {
   app.use('/vendor/fonts', express.static(path.join(NODE_MODULES, '@fontsource', pkg, 'files'), { immutable: true, maxAge: '30d' }));
 }
 app.use('/vendor/icons', express.static(path.join(NODE_MODULES, 'material-symbols'), { immutable: true, maxAge: '30d' }));
-app.get('/:dir/:file', (req, res, next) => {
-  const { dir, file } = req.params;
-  if (!SCREENS[dir] || !file.endsWith('.html')) return next();
-  serveScreen(dir, file, res);
+// Project access for run-level routes that are not under /api/projects/:pid (run detail, live frames,
+// artifacts, traces): a QA who cannot open the project cannot read or act on its runs either.
+const RUN_PATH = /^\/(?:api\/runs|artifacts)\/(run_[a-f0-9]+)(?:\/|$)/;
+app.use((req, res, next) => {
+  const m = RUN_PATH.exec(req.path);
+  const who = res.locals.principal as Principal | null;
+  if (!m || !who) return next();
+  const run = runs.get(m[1]);
+  if (run && !users.canAccess(who, runProject(run))) return res.status(404).json({ error: 'Run not found' });
+  next();
 });
-app.use('/app', express.static(path.join(FRONTEND_DIR, 'app'), { etag: false, maxAge: 0 }));
+// API description generated from the routers below (any signed-in user may read it).
+const API_MOUNTS: [string, express.Router][] = [['/api', core], ['/api/projects/:pid/bdd', bddApi], ['/api/projects/:pid', tcApi], ['/api/projects/:pid', runApi], ['/api/projects/:pid', qualityApi], ['/api/projects/:pid', workspaceApi], ['/api', adminApi], ['/api', api]];
+const apiVersion = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'server', 'package.json'), 'utf8')).version as string; } catch { return '0.0.0'; } })();
+const openApiDoc = (req: express.Request) => buildOpenApi(API_MOUNTS, { version: apiVersion, serverUrl: config.publicUrl || `${req.protocol}://${req.headers.host}` });
+app.get('/api/openapi.json', (req, res) => res.json(openApiDoc(req)));
+app.get('/api/openapi/postman.json', (req, res) => res.attachment('testforge-api.postman_collection.json').json(postmanFrom(openApiDoc(req))));
 app.use('/api', core);
 app.use('/api/projects/:pid/bdd', bddApi);
 app.use('/api/projects/:pid', tcApi);
@@ -253,10 +245,12 @@ server.listen(config.port, config.host, () => {
   const shown = ['127.0.0.1', '::1'].includes(config.host) ? 'localhost' : config.host;
   console.log(`[testforge] control plane on http://${shown}:${config.port}  (ws: /ws)`);
   const byRole = (r: string) => policy.tokens.filter((t) => t.role === r).length;
-  console.log(`[testforge] access: ${authRequired(policy)
-    ? `tokens required (${byRole('admin')} admin, ${byRole('runner')} runner, ${byRole('viewer')} viewer)`
-    : 'no tokens (local single-user mode, full access)'}; hosts: ${policy.allowedHosts.join(', ')}`);
-  if (authRequired(policy) && !byRole('admin')) {
+  console.log(`[testforge] access: ${!AUTH_OFF
+    ? `user accounts (${users.count()} users${policy.tokens.length ? `, ${policy.tokens.length} service tokens` : ''})`
+    : authRequired(policy) ? `tokens required (${byRole('admin')} admin, ${byRole('runner')} runner, ${byRole('viewer')} viewer)`
+    : 'TF_AUTH=off: local single-user mode, full access'}; hosts: ${policy.allowedHosts.join(', ')}`);
+  if (!AUTH_OFF && users.count() === 0) console.log(`[testforge] first run: open http://localhost:${config.port}/ on this machine to create the admin account`);
+  if (AUTH_OFF && authRequired(policy) && !byRole('admin')) {
     console.warn('[testforge] WARNING: no admin token configured; environments, secrets and integrations cannot be changed. Set TF_API_TOKEN or add an admin to TF_ACCESS_TOKENS.');
   }
   if (!['127.0.0.1', '::1', 'localhost'].includes(config.host) && !authRequired(policy)) {

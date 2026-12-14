@@ -12,3 +12,4 @@ server/data/
 
 # playwright-bdd generated specs
 framework/.features-gen/
+/test-results/

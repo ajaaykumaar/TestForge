@@ -23,7 +23,8 @@
     "test:server": "npm test -w server",
     "test:smoke": "npm run test:smoke -w framework",
     "test:regression": "npm run test:regression -w framework",
-    "typecheck": "npm run typecheck -w framework && npm run typecheck -w server && npm run typecheck -w demo-app && npm run typecheck -w testforge-mcp"
+    "typecheck": "npm run typecheck -w framework && npm run typecheck -w server && npm run typecheck -w demo-app && npm run typecheck -w testforge-mcp",
+    "test:e2e": "playwright test -c e2e"
   },
   "engines": {
     "node": ">=20"

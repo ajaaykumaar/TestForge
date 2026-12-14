@@ -44,7 +44,7 @@ export function bugReport(runId: string, f: FindingView, envName: string, public
     '**Actual result**',
     f.detail ? f.detail : f.title,
     '',
-    `Found by TestForge exploratory testing (run ${runId}${base ? `, ${base}/reports-coverage/ReportsCoverage.html?run=${runId}` : ''}).`,
+    `Found by TestForge exploratory testing (run ${runId}${base ? `, ${base}/#/runs/${runId}` : ''}).`,
     ...(f.screenshotUrl && base ? ['', `Screenshot: ${base}${f.screenshotUrl}`] : []),
   ].join('\n');
 }

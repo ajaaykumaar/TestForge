@@ -120,13 +120,14 @@ describe('checkRequest with roles', () => {
       assert.ok(req(m, p, a).ok, `${m} ${p}`);
     }
   });
-  it('anonymous: 401 on API/artifacts/ws; screens, login, health and the CI hook stay public', () => {
+  it('anonymous: 401 on API/artifacts/ws; the app shell, login, health and the CI hook stay public', () => {
     const anon = (m: string, p: string) => req(m, p, { host: 'localhost:4000' });
     assert.equal(anon('GET', '/api/runs').ok, false);
     assert.equal(anon('GET', '/artifacts/run_1/trace.zip').ok, false);
     assert.equal(checkRequest({ method: 'GET', path: '/ws', headers: H({ host: 'localhost:4000' }) }, team, true).ok, false);
-    for (const p of ['/', '/dashboard/Dashboard.html', '/app/core.js', '/api/auth/status', '/api/health']) assert.ok(anon('GET', p).ok, p);
+    for (const p of ['/', '/js/app.js', '/css/app.css', '/api/auth/status', '/api/health']) assert.ok(anon('GET', p).ok, p);
     assert.ok(anon('POST', '/api/hooks/trigger').ok);
+    for (const p of ['/dashboard/Dashboard.html', '/app/core.js']) assert.equal(anon('GET', p).ok, false, p);
   });
   it('cross-site requests are blocked before roles are even considered', () => {
     const v = req('POST', '/api/runs/start', { ...bearer('alice-token-0001'), origin: 'https://evil.example' });

@@ -20,7 +20,9 @@ import { extractSteps, getCatalog, invalidateCatalog } from './services/catalog'
 import { deleteGenerated, listGenerated, readGenerated, saveSpec, STORY_KEY_RE, validate } from './services/generated';
 import { github, GitHubError } from './services/github';
 import { sendTestNotification } from './services/notify';
-import { runs, runSummary, slimTest, type RunRequest } from './services/runs';
+import { runs, runSummary, slimTest, runProject, type RunRequest, type RunRec } from './services/runs';
+import { users } from './services/users';
+import { principal } from './lib/http';
 import { environments, integrations, quarantine, secrets } from './services/settings';
 import { workItems } from './services/workitems';
 import { exportName, testPlans, toCsv, toMarkdown, toXlsx } from './services/testplans';
@@ -75,10 +77,12 @@ api.post('/runs/start', h((req, res) => {
   res.status(202);
   return { id: run.id, status: run.status, command: run.command, statusUrl: `/api/runs/${run.id}/status`, ws: { path: '/ws', subscribe: { type: 'subscribe', runId: run.id } } };
 }));
-api.get('/runs', h((req) => runs.list(Number(req.query.limit ?? 50)).map(runSummary)));
-api.get('/runs/latest', h((req) => {
+const visible = (res: express.Response) => (r: RunRec) => { const who = principal(res); return !who || users.canAccess(who, runProject(r)); };
+api.get('/runs', h((req, res) => runs.list(Math.min(500, Number(req.query.limit ?? 50)) * 4).filter(visible(res)).slice(0, Math.min(500, Number(req.query.limit ?? 50))).map(runSummary)));
+api.get('/runs/latest', h((req, res) => {
   const done = req.query.finished === '1';
-  const r = runs.latest((x) => !done || !['queued', 'running'].includes(x.status));
+  const ok = visible(res);
+  const r = runs.latest((x) => ok(x) && (!done || !['queued', 'running'].includes(x.status)));
   if (!r) throw new Error('No runs found');
   return runSummary(r);
 }));

@@ -376,7 +376,7 @@ class AgentService {
     if (!url) { n.status = 'skipped'; n.detail = 'No SLACK_WEBHOOK_URL secret'; }
     else if (!validWebhook(url)) { n.status = 'failed'; n.detail = 'SLACK_WEBHOOK_URL must be an https://hooks.slack.com/… URL'; }
     else {
-      const link = config.publicUrl && run ? ` · <${config.publicUrl.replace(/\/+$/, '')}/test-results-analysis/TestResultsAnalysis.html?run=${run.id}|report>` : '';
+      const link = config.publicUrl && run ? ` · <${config.publicUrl.replace(/\/+$/, '')}/#/runs/${run.id}|report>` : '';
       const lines = exec.steps.filter((s) => s.check !== 'notify').map((s) => `${s.status === 'passed' ? '✅' : s.status === 'failed' ? '❌' : '⏭️'} *${s.label}* ${slackEscape(s.detail ?? '')}`);
       const text = `${ok ? '✅' : '❌'} QA agent *${slackEscape(agent.name)}* ${ok ? 'passed' : 'failed'} on ${slackEscape(agent.projectId ? (agent.envId ? environments.get(agent.envId)?.name ?? agent.envId : projects.list().find((x) => x.id === agent.projectId)?.name ?? agent.projectId) : environments.get(agent.envId)?.name ?? agent.envId)}${link}\n${lines.join('\n')}`;
       const r = await post(url, { text, unfurl_links: false });

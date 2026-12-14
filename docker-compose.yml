@@ -1,18 +1,25 @@
-# docker compose up --build    →  UI on http://localhost:4000, demo target on http://localhost:4100
+# docker compose up --build
+#   QA workspace   http://localhost:4000
+#   Admin console  http://localhost:4001   (admins only: people, access, progress, assignments, audit)
+#   Demo target    http://localhost:4100   (sample app; remove the `demo` service when testing your own app)
+# First run: open :4000, create the admin account and enter TF_API_TOKEN as the setup token.
 services:
   testforge:
     build: .
     image: ghcr.io/${GITHUB_REPOSITORY:-testforge/testforge}:latest
     ports:
       - "4000:4000"
+      - "4001:4001"
       - "4100:4100"   # published here because the demo app shares this network namespace
     env_file:
       - path: .env
         required: false
     environment:
       TF_SECRET_KEY: ${TF_SECRET_KEY:?set TF_SECRET_KEY (32+ chars) so stored secrets survive restarts}
-      # The container listens on 0.0.0.0, so require a token for the UI/API/MCP.
-      TF_API_TOKEN: ${TF_API_TOKEN:?set TF_API_TOKEN, the access token for the UI, API and MCP}
+      # Admin service token: claims the first admin account from a browser and authenticates CI / MCP clients.
+      TF_API_TOKEN: ${TF_API_TOKEN:?set TF_API_TOKEN (admin service token, used once to create the first admin)}
+      TF_ADMIN_PORT: ${TF_ADMIN_PORT:-4001}
+      TF_PUBLIC_URL: ${TF_PUBLIC_URL:-}
       TF_RUNNER_TOKEN: ${TF_RUNNER_TOKEN:-}
       TF_VIEWER_TOKEN: ${TF_VIEWER_TOKEN:-}
       TF_ACCESS_TOKENS: ${TF_ACCESS_TOKENS:-}
@@ -20,13 +27,11 @@ services:
     volumes:
       - testforge-data:/data
       - testforge-auth:/app/framework/.auth
+      - testforge-projects:/app/framework/projects
       - ./framework/baselines:/app/framework/baselines
-      - ./framework/tests/generated:/app/framework/tests/generated
     ipc: host        # recommended for Chromium
     restart: unless-stopped
 
-  # Sample target app. Shares the control plane's network so the seeded "Local Demo"
-  # environment (http://localhost:4100) works unchanged. Remove it when testing your own app.
   demo:
     image: ghcr.io/${GITHUB_REPOSITORY:-testforge/testforge}:latest
     command: ["npm", "run", "demo"]
@@ -37,3 +42,4 @@ services:
 volumes:
   testforge-data:
   testforge-auth:
+  testforge-projects:

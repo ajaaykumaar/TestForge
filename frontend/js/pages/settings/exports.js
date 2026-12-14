@@ -21,7 +21,7 @@ export default async function exportsTab(el) {
       <hr class="divider">
       <div class="col gap-xs"><b class="label-lg">API collection</b><span class="muted body-sm">Postman v2.1 collection from API test cases (requests, headers, bodies, pm.test assertions). Import it into Postman, Insomnia, Bruno or run with Newman.</span></div>
       <button class="btn" data-postman>${icon('api', 'sm')} Download Postman collection</button>
-      <button class="btn ghost" data-tfapi>${icon('integration_instructions', 'sm')} TestForge REST API collection</button>
+      <div class="row gap-sm"><button class="btn ghost grow" data-tfapi>${icon('integration_instructions', 'sm')} TestForge API (Postman)</button><button class="btn ghost grow" data-oas>${icon('description', 'sm')} TestForge API (OpenAPI)</button></div>
     </div></section></div>`);
   const qs = () => {
     const v = formValues($('[data-filter]', el));
@@ -30,5 +30,6 @@ export default async function exportsTab(el) {
   on(el, 'click', '[data-cases]', (_e, b) => busy(b, () => download(pp(`/exports/cases?format=${b.dataset.cases}&${qs()}`)), 'Export downloaded'));
   $('[data-scripts]', el).onclick = (e) => busy(e.currentTarget, () => download(pp(`/exports/scripts?target=${$('[data-target]', el).value}&${qs()}`)), 'Scripts downloaded');
   $('[data-postman]', el).onclick = (e) => busy(e.currentTarget, () => download(pp(`/exports/postman?${qs()}`)), 'Collection downloaded');
-  $('[data-tfapi]', el).onclick = (e) => busy(e.currentTarget, () => download('/openapi/postman'), 'Collection downloaded');
+  $('[data-tfapi]', el).onclick = (e) => busy(e.currentTarget, () => download('/openapi/postman.json', 'testforge-api.postman_collection.json'), 'Collection downloaded');
+  $('[data-oas]', el).onclick = (e) => busy(e.currentTarget, () => download('/openapi.json', 'testforge-openapi.json'), 'OpenAPI downloaded');
 }

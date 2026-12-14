@@ -68,7 +68,7 @@ export function buildPrMessage(n: PrNotice, mention = '') {
     { type: 'button', text: { type: 'plain_text', text: 'Review PR' }, url: n.pr.url, style: 'primary' },
   ];
   if (n.lastRun && n.publicUrl) {
-    buttons.push({ type: 'button', text: { type: 'plain_text', text: 'Open TestForge run' }, url: `${n.publicUrl.replace(/\/+$/, '')}/reports-coverage/ReportsCoverage.html?run=${encodeURIComponent(n.lastRun.id)}` });
+    buttons.push({ type: 'button', text: { type: 'plain_text', text: 'Open TestForge run' }, url: `${n.publicUrl.replace(/\/+$/, '')}/#/runs/${encodeURIComponent(n.lastRun.id)}` });
   }
 
   const blocks: Record<string, unknown>[] = [

@@ -280,6 +280,7 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['POST', /^\/api\/projects\/[\w-]+\/testcases\/[\w-]+\/quarantine$/, 'run'],
   // Backlog import: QA engineers. The assistant only answers (its actions call the normal endpoints): any signed-in user.
   ['POST', /^\/api\/projects\/[\w-]+\/backlog\/import$/, 'run'],
+  ['POST', /^\/api\/projects\/[\w-]+\/explore$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/assistant$/, 'view'],
   // Project QA agents: QA engineers create, edit, schedule, run and delete them.
   ['POST', /^\/api\/projects\/[\w-]+\/agents(\/agt_[a-f0-9]+\/(run|abort))?$/, 'run'],
@@ -349,10 +350,10 @@ export function checkRequest(
     return { ok: false, status: 403, error: 'Cross-origin request blocked' };
   }
   const principal = identify(req, policy);
-  // Public: the screens/bridge (they show the login prompt), auth endpoints, health, and the
+  // Public: the app shell and its static files (they show the sign-in page), auth endpoints, health, and the
   // CI trigger hook (which has its own TF_TRIGGER_TOKEN).
   const p = req.path;
-  const isPublic = p === '/' || /^\/[a-z-]+\/[A-Za-z]+\.html$/.test(p) || p.startsWith('/app/')
+  const isPublic = p === '/'
     || p.startsWith('/css/') || p.startsWith('/js/') || p.startsWith('/vendor/')
     || p === '/api/auth/login' || p === '/api/auth/logout' || p === '/api/auth/status' || p === '/api/auth/setup'
     || p === '/api/health' || p === '/api/hooks/trigger';

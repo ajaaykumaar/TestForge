@@ -40,7 +40,7 @@ describe('Slack PR message', () => {
   it('adds an "Open TestForge run" link only when a public URL is configured', () => {
     assert.ok(!json(buildPrMessage(notice()).blocks).includes('Open TestForge run'));
     assert.ok(json(buildPrMessage(notice({ publicUrl: 'https://testforge.acme.dev/' })).blocks)
-      .includes('https://testforge.acme.dev/reports-coverage/ReportsCoverage.html?run=run_1'));
+      .includes('https://testforge.acme.dev/#/runs/run_1'));
   });
 
   it('truncates long spec lists', () => {
