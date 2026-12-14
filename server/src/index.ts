@@ -24,6 +24,8 @@ import {
 import { api } from './routes';
 import { core } from './api/core';
 import { bddApi } from './api/bdd';
+import { tcApi } from './api/testcases';
+import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
@@ -192,6 +194,7 @@ app.get('/:dir/:file', (req, res, next) => {
 app.use('/app', express.static(path.join(FRONTEND_DIR, 'app'), { etag: false, maxAge: 0 }));
 app.use('/api', core);
 app.use('/api/projects/:pid/bdd', bddApi);
+app.use('/api/projects/:pid', tcApi);
 app.use('/api', api);
 app.use('/artifacts', express.static(RUNS_DIR, {
   dotfiles: 'deny',
@@ -214,6 +217,7 @@ hub.attach(server, (req) => {
   return v.ok ? { ok: true } : { ok: false, status: v.status };
 });
 reschedule();
+try { migrateSeedFeatures(); } catch (e) { console.warn('[testcases] seed migration:', (e as Error).message); }
 syncDigests();
 runs.setDeviceResolver((req, id, label) => deviceLab.resolveForRun(req, id, label));
 startDeviceWatch();

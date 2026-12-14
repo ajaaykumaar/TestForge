@@ -104,11 +104,11 @@ export function lintFeature(f: GFeature, opts: { projectKey?: string } = {}): Is
     if (firstOutcome >= 0 && effective.slice(firstOutcome).includes('context')) warn('step-order', `"${s.name}": Given after Then; split into separate scenarios`, s.line);
     if (s.steps.length > 15) warn('scenario-length', `"${s.name}" has ${s.steps.length} steps; keep scenarios under 15 steps`, s.line);
     if (!tags.some((t) => TYPE_TAGS.includes(t))) err('type-tag', `"${s.name}" needs a test-type tag (@smoke, @regression, @e2e, …)`, s.line);
-    const tc = tags.find((t) => /^tc-/.test(t));
-    if (!tc) warn('tc-id', `"${s.name}" has no @TC-… id tag; it cannot be traced to a test case`, s.line);
+    const tc = tags.find((t) => /^[a-z][a-z0-9]*-tc-\d+$/.test(t));
+    if (!tc) warn('tc-id', `"${s.name}" has no test case id tag (e.g. @${opts.projectKey ?? 'KEY'}-TC-0001); it cannot be traced`, s.line);
     else if (tcIds.has(tc)) err('duplicate-tc', `Test case id @${tc.toUpperCase()} is used twice`, s.line);
     else tcIds.set(tc, s.line);
-    if (opts.projectKey && tc && !tc.startsWith(`tc-${opts.projectKey.toLowerCase()}-`)) warn('tc-prefix', `@${tc.toUpperCase()} does not use the project key ${opts.projectKey}`, s.line);
+    if (opts.projectKey && tc && !tc.startsWith(`${opts.projectKey.toLowerCase()}-tc-`)) warn('tc-prefix', `@${tc.toUpperCase()} does not use the project key ${opts.projectKey}`, s.line);
     if (s.outline && s.examples === 0) err('empty-examples', `Scenario Outline "${s.name}" has no example rows`, s.line);
     for (const st of s.steps) {
       if (/https?:\/\/(?!localhost)/.test(st.text)) warn('hardcoded-url', 'Use a path ("/checkout"); the base URL comes from the environment', st.line);
@@ -140,8 +140,11 @@ export function renderFeature(input: { name: string; description?: string; tags?
     if (s.tags.length) lines.push(`  ${[...new Set(s.tags.map(tag))].join(' ')}`);
     const outline = s.steps.some((l) => /^\s*Examples:/i.test(l));
     lines.push(`  Scenario${outline ? ' Outline' : ''}: ${s.name}`);
+    let inDoc = false;
     for (const st of s.steps) {
       const t = st.replace(/\s+$/, '');
+      if (/^\s*"""/.test(t)) { inDoc = !inDoc; lines.push(`      ${t.trim()}`); continue; }
+      if (inDoc) { lines.push(`      ${t.trimStart()}`); continue; }
       if (/^\s*Examples:/i.test(t)) lines.push('', `    ${t.trim()}`);
       else if (/^\s*\|/.test(t)) lines.push(`      ${t.trim()}`);
       else if (/^\s*"""/.test(t)) lines.push(`      ${t.trim()}`);

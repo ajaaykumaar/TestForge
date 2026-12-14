@@ -261,6 +261,9 @@ const WRITE_RULES: [string, RegExp, Permission][] = [
   ['PUT', /^\/api\/projects\/[\w-]+\/bdd\/features$/, 'run'],
   ['DELETE', /^\/api\/projects\/[\w-]+\/bdd\/file$/, 'run'],
   ['POST', /^\/api\/projects\/[\w-]+\/bdd\/(steps|validate|validate-all)$/, 'run'],
+  // Test case repository + AI generation: QA engineers.
+  ['POST', /^\/api\/projects\/[\w-]+\/testcases(\/(bulk|generate|from-plan|import-feature|sync|preview-validate))?$/, 'run'],
+  ['PATCH', /^\/api\/projects\/[\w-]+\/testcases\/[\w-]+$/, 'run'],
   // Own account: any signed-in user.
   ['POST', /^\/api\/auth\/password$/, 'view'],
   ['POST', /^\/api\/me\/tokens$/, 'view'],

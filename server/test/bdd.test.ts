@@ -8,7 +8,7 @@ const project = { ...normaliseProject({ name: 'Acme', key: 'ACME', platforms: ['
 
 const good = `@smoke
 Feature: Cart
-  @TC-ACME-TC-0001
+  @ACME-TC-0001
   Scenario: Add to cart
     Given I open the "/catalog" page
     When I click "Add to cart"
@@ -20,7 +20,7 @@ describe('gherkin parsing', () => {
     const r = parseFeature(good);
     assert.ok(r.ok);
     assert.equal(r.feature!.scenarios[0].steps.length, 3);
-    assert.deepEqual(r.feature!.scenarios[0].tags, ['@TC-ACME-TC-0001']);
+    assert.deepEqual(r.feature!.scenarios[0].tags, ['@ACME-TC-0001']);
     assert.deepEqual(effectiveKinds(r.feature!.scenarios[0].steps), ['context', 'action', 'outcome']);
   });
   it('reports syntax errors with line numbers', () => {
@@ -40,12 +40,12 @@ describe('lint rules', () => {
   it('flags secrets, hard waits and duplicate TC ids', () => {
     const issues = lint(`@smoke
 Feature: X
-  @TC-ACME-TC-0001
+  @ACME-TC-0001
   Scenario: A
     When I fill "password" with "hunter22"
     And I wait 5 seconds
     Then I should see "ok"
-  @TC-ACME-TC-0001
+  @ACME-TC-0001
   Scenario: B
     Then I should see "ok"
 `);
@@ -78,7 +78,7 @@ describe('step binding', () => {
 
 describe('render + step code', () => {
   it('renders features that parse back identically', () => {
-    const text = renderFeature({ name: 'Cart', tags: ['smoke'], scenarios: [{ name: 'Add', tags: ['@TC-ACME-TC-0001'], steps: ['Given I am on the home page', 'Then I should see "Shop"'] }] });
+    const text = renderFeature({ name: 'Cart', tags: ['smoke'], scenarios: [{ name: 'Add', tags: ['@ACME-TC-0001'], steps: ['Given I am on the home page', 'Then I should see "Shop"'] }] });
     const r = parseFeature(text);
     assert.ok(r.ok);
     assert.equal(r.feature!.scenarios[0].steps[1].text, 'I should see "Shop"');
