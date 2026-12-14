@@ -1,0 +1,38 @@
+{
+  "name": "framework",
+  "version": "2.4.0",
+  "private": true,
+  "description": "TestForge Playwright TypeScript automation engine",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:sanity": "playwright test --grep @sanity",
+    "test:e2e": "playwright test --grep @e2e",
+    "test:regression": "playwright test --grep \"@regression|@smoke|@sanity|@e2e\"",
+    "test:api": "playwright test --grep @api",
+    "test:visual": "playwright test --grep @visual",
+    "test:visual:update": "playwright test --grep @visual --update-snapshots",
+    "test:a11y": "playwright test --grep @a11y",
+    "test:perf": "playwright test --grep @perf --project=chromium",
+    "test:security": "playwright test --grep @security",
+    "test:cross": "playwright test --grep @crossbrowser",
+    "auth:refresh": "cross-env TF_FORCE_AUTH=1 playwright test --project=setup",
+    "report": "playwright show-report",
+    "list": "playwright test --list",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "^4.10.1",
+    "@faker-js/faker": "^9.3.0",
+    "@playwright/test": "^1.49.1",
+    "dotenv": "^16.4.7",
+    "nodemailer": "^6.9.16",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/nodemailer": "^6.4.17",
+    "cross-env": "^7.0.3",
+    "typescript": "^5.7.2"
+  }
+}

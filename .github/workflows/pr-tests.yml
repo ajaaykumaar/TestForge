@@ -1,0 +1,250 @@
+# Pull-request gate. Every change, including AI-generated specs raised from the TestForge UI/MCP,
+# reaches the base branch only through a PR that passes these checks (enforced by branch protection,
+# see scripts/setup-branch-protection.mjs).
+name: PR tests
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  # Point PRs at a shared env by setting the repo variable TF_PR_BASE_URL; otherwise the bundled demo app is used.
+  BASE_URL: ${{ vars.TF_PR_BASE_URL || 'http://localhost:4100' }}
+  TF_ENV_ID: ci
+  TF_ADMIN_USER: ${{ secrets.TF_ADMIN_USER }}
+  TF_ADMIN_PASS: ${{ secrets.TF_ADMIN_PASS }}
+  TF_CUSTOMER_USER: ${{ secrets.TF_CUSTOMER_USER }}
+  TF_CUSTOMER_PASS: ${{ secrets.TF_CUSTOMER_PASS }}
+
+jobs:
+  # ── 1. Branch policy + which stories changed ────────────────────────
+  scope:
+    name: Branch policy & scope
+    runs-on: ubuntu-latest
+    outputs:
+      story: ${{ steps.branch.outputs.story }}
+      epic: ${{ steps.branch.outputs.epic }}
+      sprint: ${{ steps.branch.outputs.sprint }}
+      stories: ${{ steps.changed.outputs.stories }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Parse branch name
+        id: branch
+        env:
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          echo "Head branch: $HEAD_REF"
+          if [[ "$HEAD_REF" =~ ^test/(sprint-[a-z0-9.]+)/([A-Z][A-Z0-9]+-[0-9]+)/([A-Z][A-Z0-9]+-[0-9]+)(-[a-z0-9-]+)?$ ]]; then
+            echo "sprint=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "epic=${BASH_REMATCH[2]}"   >> "$GITHUB_OUTPUT"
+            echo "story=${BASH_REMATCH[3]}"  >> "$GITHUB_OUTPUT"
+            echo "Story branch: ${BASH_REMATCH[1]} / ${BASH_REMATCH[2]} / ${BASH_REMATCH[3]}"
+          fi
+
+      - name: Changed generated specs
+        id: changed
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          STORY: ${{ steps.branch.outputs.story }}
+        run: |
+          files=$(git diff --name-only "$BASE_SHA"...HEAD -- framework/tests/generated | grep -E '\.spec\.ts$' || true)
+          stories=$(echo "$files" | sed -nE 's#^framework/tests/generated/([A-Z][A-Z0-9]+-[0-9]+)/.*#\1#p' | sort -u | tr '\n' ' ')
+          echo "stories=$stories" >> "$GITHUB_OUTPUT"
+          echo "Changed stories: ${stories:-none}"
+          if [[ -n "$files" && -z "$STORY" ]]; then
+            echo "::error::Generated specs must be raised from a story branch: test/sprint-<n>/<EPIC>/<STORY>-<slug> (got $HEAD_REF)"
+            exit 1
+          fi
+          # A story branch may only touch its own story folder under tests/generated.
+          for s in $stories; do
+            if [[ -n "$STORY" && "$s" != "$STORY" ]]; then
+              echo "::error::Branch is for $STORY but changes specs of $s"
+              exit 1
+            fi
+          done
+
+  # ── 2. Static: typecheck, guardrails, listing ───────────────────────
+  static:
+    name: Typecheck & spec guardrails
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: scope
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Control-plane unit tests (auth, PR guard, guardrails, retention)
+        run: npm test -w server
+      - name: Validate AI-generated specs (same rules as the control plane)
+        run: npm run validate:generated -- ${{ needs.scope.outputs.stories }}
+      - name: List tests
+        run: npx playwright test --list --reporter=line
+        working-directory: framework
+
+  # ── 3. The story under review, on all desktop engines ───────────────
+  story:
+    name: Story ${{ needs.scope.outputs.story }} (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    needs: [scope, static]
+    if: needs.scope.outputs.story != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: ${{ matrix.project }}
+          start-demo: ${{ vars.TF_PR_BASE_URL == '' }}
+      - name: Run @story-${{ needs.scope.outputs.story }}
+        working-directory: framework
+        env:
+          TF_REPORT_DIR: reports/story-${{ matrix.project }}
+        run: npx playwright test --project=${{ matrix.project }} --grep "@story-${{ needs.scope.outputs.story }}\b"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-${{ matrix.project }}
+          path: |
+            framework/reports/story-${{ matrix.project }}
+            framework/test-results
+          retention-days: 14
+
+  # ── 4. Sharded regression gate ──────────────────────────────────────
+  regression:
+    name: Regression ${{ matrix.project }} ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: ${{ matrix.project }}
+          start-demo: ${{ vars.TF_PR_BASE_URL == '' }}
+      - name: Run tests
+        working-directory: framework
+        env:
+          TF_BLOB: '1'
+          TF_BLOB_NAME: ${{ matrix.project }}-${{ matrix.shard }}
+        # Visual baselines are per-OS; Linux baselines are produced by visual-baselines.yml (as a PR).
+        # Perf budgets are noisy on shared runners and run nightly instead.
+        run: >
+          npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
+          --grep-invert "@visual|@perf"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-${{ matrix.project }}-${{ matrix.shard }}
+          path: framework/reports/blob
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: traces-${{ matrix.project }}-${{ matrix.shard }}
+          path: framework/test-results
+          retention-days: 14
+
+  api:
+    name: API contract
+    runs-on: ubuntu-latest
+    needs: static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium
+          start-demo: ${{ vars.TF_PR_BASE_URL == '' }}
+      - working-directory: framework
+        env: { TF_BLOB: '1', TF_BLOB_NAME: api }
+        run: npx playwright test --project=api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-api
+          path: framework/reports/blob
+          retention-days: 3
+
+  # ── 5. One merged report + PR comment ───────────────────────────────
+  report:
+    name: Merge reports
+    runs-on: ubuntu-latest
+    needs: [scope, regression, api, story]
+    if: always() && (needs.regression.result == 'success' || needs.regression.result == 'failure')
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: all-blobs
+          merge-multiple: true
+      - name: Merge
+        working-directory: framework
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_NAME=merged.json npx playwright merge-reports --reporter=html,json ../all-blobs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: html-report
+          path: framework/playwright-report
+          retention-days: 14
+      - name: Comment summary on PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          STORY: ${{ needs.scope.outputs.story }}
+          STORY_RESULT: ${{ needs.story.result }}
+        with:
+          script: |
+            const fs = require('fs');
+            const r = JSON.parse(fs.readFileSync('framework/merged.json', 'utf8'));
+            const s = r.stats;
+            const failed = [];
+            const walk = (suite) => {
+              for (const spec of suite.specs ?? []) for (const t of spec.tests) {
+                if (t.status === 'unexpected') failed.push(`- \`${spec.file}:${spec.line}\` ${spec.title} (${t.projectName})`);
+              }
+              for (const c of suite.suites ?? []) walk(c);
+            };
+            r.suites.forEach(walk);
+            const icon = s.unexpected ? '❌' : s.flaky ? '⚠️' : '✅';
+            const body = [
+              '<!-- testforge-ci -->',
+              `### ${icon} TestForge CI`,
+              process.env.STORY ? `**Story ${process.env.STORY}:** ${process.env.STORY_RESULT}` : '',
+              `| passed | failed | flaky | skipped | duration |`,
+              `|---|---|---|---|---|`,
+              `| ${s.expected} | ${s.unexpected} | ${s.flaky} | ${s.skipped} | ${Math.round(s.duration / 1000)}s |`,
+              failed.length ? `\n**Failures**\n${failed.slice(0, 30).join('\n')}` : '',
+              `\n[HTML report & traces](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
+            ].filter(Boolean).join('\n');
+            const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.issue.number });
+            const mine = comments.find((c) => c.body?.includes('<!-- testforge-ci -->'));
+            if (mine) await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });

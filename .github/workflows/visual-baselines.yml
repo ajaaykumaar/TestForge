@@ -1,0 +1,44 @@
+# Regenerates Linux visual baselines (CI renders differently from Windows/macOS) and proposes them
+# as a pull request. Baselines, like specs, never reach the base branch without review.
+name: Update visual baselines (PR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: Projects to regenerate (space-separated)
+        default: chromium firefox webkit mobile-chrome mobile-safari
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  baselines:
+    runs-on: ubuntu-latest
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: chromium firefox webkit
+      - name: Regenerate
+        working-directory: framework
+        env:
+          PROJECTS: ${{ inputs.projects }}
+        run: |
+          args=()
+          for p in $PROJECTS; do args+=(--project="$p"); done
+          npx playwright test --grep @visual --update-snapshots=all --retries=0 "${args[@]}"
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/visual-baselines-${{ github.run_id }}
+          title: 'chore(visual): update Linux baselines'
+          commit-message: 'chore(visual): update Linux baselines'
+          add-paths: framework/baselines/**
+          labels: visual-baselines
+          body: |
+            Regenerated `@visual` baselines on `ubuntu-latest` for: `${{ inputs.projects }}`.
+            Review the image diffs in the **Files changed** tab before merging.

@@ -1,0 +1,11 @@
+node_modules/
+.env
+# Framework outputs
+framework/test-results/
+framework/playwright-report/
+framework/blob-report/
+framework/.auth/
+framework/reports/
+# Server state (runs, artifacts, encrypted secrets)
+server/data/
+# Visual baselines ARE committed: framework/baselines/

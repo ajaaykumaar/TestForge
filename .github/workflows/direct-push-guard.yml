@@ -1,0 +1,47 @@
+# Defence in depth for "PR only, no direct push". Branch protection (scripts/setup-branch-protection.mjs)
+# blocks direct pushes; this workflow makes any commit that still lands on a protected branch without a
+# merged PR (e.g. an admin bypass) loud, and keeps story branches correctly named.
+name: Direct-push guard
+
+on:
+  push:
+    branches: [main, develop, 'release/**', 'test/**']
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Story branch naming
+        if: startsWith(github.ref_name, 'test/')
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$REF" =~ ^test/sprint-[a-z0-9.]+/[A-Z][A-Z0-9]+-[0-9]+/[A-Z][A-Z0-9]+-[0-9]+(-[a-z0-9-]+)?$ ]]; then
+            echo "::error::Story branches must be named test/sprint-<n>/<EPIC>/<STORY>-<slug> (got $REF)"
+            exit 1
+          fi
+
+      - name: Commits on protected branches must come from a merged PR
+        if: ${{ !startsWith(github.ref_name, 'test/') }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commits = context.payload.commits ?? [];
+            const orphans = [];
+            for (const c of commits) {
+              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...context.repo, commit_sha: c.id });
+              if (!prs.some((p) => p.merged_at && p.base.ref === context.ref.replace('refs/heads/', ''))) orphans.push(c);
+            }
+            if (!orphans.length) { core.info(`${commits.length} commit(s), all from merged PRs.`); return; }
+            const list = orphans.map((c) => `- ${c.id.slice(0, 7)} ${c.message.split('\n')[0]} (pusher: @${context.payload.pusher?.name ?? 'unknown'})`).join('\n');
+            await github.rest.issues.create({
+              ...context.repo,
+              title: `Direct push to ${context.ref.replace('refs/heads/', '')} detected`,
+              body: `These commits reached a protected branch without a merged pull request:\n\n${list}\n\nOpen a PR to review them, and check branch protection (npm run branch-protection).`,
+              labels: ['policy-violation'],
+            });
+            core.setFailed(`${orphans.length} commit(s) pushed without a PR`);

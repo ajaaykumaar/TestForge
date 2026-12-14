@@ -1,0 +1,120 @@
+# Full matrix every night (all 9+ test types × 5 browser projects), plus on-demand from the Actions tab.
+# The summary reporter classifies flaky tests and posts to TF_WEBHOOK_URL / email when configured.
+name: Nightly regression
+
+on:
+  schedule:
+    - cron: '0 1 * * *' # 01:00 UTC
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Target base URL (empty = bundled demo app)
+        default: ''
+      grep:
+        description: Tag filter, e.g. "@regression|@e2e" (empty = everything)
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  BASE_URL: ${{ inputs.base_url || vars.TF_NIGHTLY_BASE_URL || 'http://localhost:4100' }}
+  TF_ENV_ID: nightly
+  TF_ADMIN_USER: ${{ secrets.TF_ADMIN_USER }}
+  TF_ADMIN_PASS: ${{ secrets.TF_ADMIN_PASS }}
+  TF_CUSTOMER_USER: ${{ secrets.TF_CUSTOMER_USER }}
+  TF_CUSTOMER_PASS: ${{ secrets.TF_CUSTOMER_PASS }}
+  TF_WEBHOOK_URL: ${{ secrets.TF_WEBHOOK_URL }}
+  TF_SMTP_URL: ${{ secrets.TF_SMTP_URL }}
+  TF_EMAIL_TO: ${{ vars.TF_EMAIL_TO }}
+  TF_TRACE: on-first-retry
+
+jobs:
+  test:
+    name: ${{ matrix.project }} ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit, mobile-chrome, mobile-safari]
+        shard: [1, 2, 3]
+        include:
+          - project: chromium
+            install: chromium
+          - project: mobile-chrome
+            install: chromium
+          - project: firefox
+            install: firefox
+          - project: webkit
+            install: webkit
+          - project: mobile-safari
+            install: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: ${{ matrix.install }}
+          start-demo: ${{ env.BASE_URL == 'http://localhost:4100' }}
+      - name: Run
+        working-directory: framework
+        env:
+          TF_BLOB: '1'
+          TF_BLOB_NAME: ${{ matrix.project }}-${{ matrix.shard }}
+          GREP: ${{ inputs.grep }}
+        run: |
+          args=(--project=${{ matrix.project }} --shard=${{ matrix.shard }}/3)
+          [[ -n "$GREP" ]] && args+=(--grep "$GREP")
+          npx playwright test "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-${{ matrix.project }}-${{ matrix.shard }}
+          path: framework/reports/blob
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: summary-${{ matrix.project }}-${{ matrix.shard }}
+          path: framework/reports/summary.json
+          retention-days: 30
+
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          start-demo: ${{ env.BASE_URL == 'http://localhost:4100' }}
+      - working-directory: framework
+        env: { TF_BLOB: '1', TF_BLOB_NAME: api }
+        run: npx playwright test --project=api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-api
+          path: framework/reports/blob
+
+  report:
+    runs-on: ubuntu-latest
+    needs: [test, api]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: all-blobs
+          merge-multiple: true
+      - name: Merge into one HTML report
+        working-directory: framework
+        run: npx playwright merge-reports --reporter=html ../all-blobs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-html-report
+          path: framework/playwright-report
+          retention-days: 30

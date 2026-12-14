@@ -1,0 +1,543 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TestForge QA — Test Matrix &amp; Runner</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#10B981',
+        'on-primary': '#022C22',
+        'primary-container': '#064E3B',
+        'on-primary-container': '#6EE7B7',
+        'secondary': '#38BDF8',
+        'on-secondary': '#082F49',
+        'secondary-container': '#0C4A6E',
+        'on-secondary-container': '#7DD3FC',
+        'success': '#10B981',
+        'on-success': '#022C22',
+        'success-container': '#064E3B',
+        'on-success-container': '#6EE7B7',
+        'warning': '#F59E0B',
+        'on-warning': '#451A03',
+        'warning-container': '#451A03',
+        'on-warning-container': '#FCD34D',
+        'error': '#FB7185',
+        'on-error': '#4C0519',
+        'error-container': '#4C0519',
+        'on-error-container': '#FDA4AF',
+        'background': '#020617',
+        'on-background': '#F8FAFC',
+        'surface': '#020617',
+        'surface-container-low': '#0B1120',
+        'surface-container': '#0F172A',
+        'surface-container-high': '#1E293B',
+        'surface-container-highest': '#334155',
+        'on-surface': '#F8FAFC',
+        'on-surface-variant': '#94A3B8',
+        'outline': '#475569',
+        'outline-variant': '#1E293B',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-surface text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 240px Left Navigation Rail -->
+    <aside class="w-[240px] shrink-0 min-h-[1024px] bg-surface-container-low border-r border-outline-variant flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col">
+        <div class="h-14 px-gutter-lg border-b border-outline-variant flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-7 h-7 rounded bg-primary-container border border-primary/40 flex items-center justify-center text-on-primary-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+            </div>
+            <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">TestForge QA</span>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant bg-surface-container-high px-1.5 py-0.5 rounded-sm" data-design-text-token="mono-sm">v2.4</span>
+        </div>
+
+        <div class="p-gutter-md border-b border-outline-variant">
+          <div class="px-gutter-sm py-gutter-xs rounded bg-surface-container border border-outline-variant flex items-center justify-between">
+            <div class="flex flex-col min-w-0">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Workspace</span>
+              <span class="font-mono text-mono-sm text-on-surface truncate" data-design-text-token="mono-sm">acme/web-e2e</span>
+            </div>
+            <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">unfold_more</span>
+          </div>
+        </div>
+
+        <nav aria-label="Primary" class="p-gutter-sm flex flex-col gap-gutter-xs">
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../test-matrix-runner/TestMatrixRunner.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-lg">Test Matrix &amp; Runner</span>
+          </a>
+          <a href="../test-cases-suites/TestCasesSuites.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_tree</span>
+            <span data-design-text-token="label-lg">Test Cases &amp; Suites</span>
+          </a>
+          <a href="../live-execution-trace/LiveExecutionTrace.html" class="flex items-center justify-between px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_circle</span>
+              <span data-design-text-token="label-lg">Live Execution &amp; Trace</span>
+            </span>
+            <span class="px-1.5 py-0.5 rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">2</span>
+          </a>
+          <a href="../reports-coverage/ReportsCoverage.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Reports &amp; Coverage</span>
+          </a>
+          <a href="../environments-ci-config/EnvironmentsCIConfig.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings_ethernet</span>
+            <span data-design-text-token="label-lg">Environments &amp; CI</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded bg-surface-container border border-outline-variant">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">6/8 Workers Online</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-7 h-7 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center font-mono text-mono-sm text-on-surface">ML</div>
+          <div class="flex flex-col min-w-0">
+            <span class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">Maya Lin</span>
+            <span class="font-body text-body-sm text-on-surface-variant truncate" data-design-text-token="body-sm">Staff QA Engineer</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-14 px-gutter-xl border-b border-outline-variant bg-surface-container-low flex items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Test Matrix &amp; Runner</h1>
+          <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Interactive Playwright execution launcher</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="px-gutter-sm py-1 rounded-sm bg-surface-container border border-outline-variant font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Playwright 1.49.1</span>
+          <span class="px-gutter-sm py-1 rounded-sm bg-surface-container border border-outline-variant font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">main @ 9f4e2a1</span>
+        </div>
+      </header>
+
+      <div class="p-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Saved Run Presets -->
+        <section aria-label="Saved run presets" class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span class="font-label text-label-md text-on-surface-variant mr-1">Run Presets:</span>
+            <button type="button" data-preset="pr-fast" class="preset-btn px-gutter-md py-1 rounded bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md transition-colors duration-state-change">PR Fast Gate</button>
+            <button type="button" data-preset="full-nightly" class="preset-btn px-gutter-md py-1 rounded bg-surface-container-high border border-primary/50 text-on-surface font-label text-label-md transition-colors duration-state-change">Full Nightly</button>
+            <button type="button" data-preset="visual-a11y" class="preset-btn px-gutter-md py-1 rounded bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md transition-colors duration-state-change">Visual + WCAG Audit</button>
+          </div>
+          <span id="preset-status" class="font-mono text-mono-sm text-on-surface-variant">Active: Full Nightly</span>
+        </section>
+
+        <!-- Target URL Bar + Environment Selector -->
+        <section class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-end">
+          <div class="lg:col-span-7">
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Target URL</span>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined text-[18px] text-primary absolute left-3 pointer-events-none" aria-hidden="true">link</span>
+                <input id="target-url" type="url" value="https://staging.acme-commerce.dev" class="w-full rounded bg-surface-container-low border border-outline-variant pl-9 pr-gutter-md py-gutter-sm font-mono text-mono-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </div>
+            </label>
+          </div>
+          <div class="lg:col-span-3">
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Environment</span>
+              <select id="env-select" class="w-full rounded bg-surface-container-low border border-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <option value="https://staging.acme-commerce.dev" selected>Staging</option>
+                <option value="https://qa.acme-commerce.dev">QA</option>
+                <option value="https://www.acme-commerce.com">Prod-ReadOnly</option>
+              </select>
+            </label>
+          </div>
+          <div class="lg:col-span-2 flex justify-end">
+            <span class="w-full text-center px-gutter-md py-gutter-sm rounded bg-success-container text-on-success-container border border-success/30 font-mono text-mono-sm" data-design-text-token="mono-sm">Auth State: Valid</span>
+          </div>
+        </section>
+
+        <!-- Test Types & Browser/Viewport Matrix -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+          <!-- Left: 9 Multi-Select Test Types -->
+          <section class="lg:col-span-7 bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
+              <div>
+                <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Test Types</h2>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Select Playwright tag groups to include in this execution matrix</p>
+              </div>
+              <span id="selected-types-count" class="font-mono text-mono-sm text-on-primary-container bg-primary-container px-gutter-sm py-0.5 rounded-sm tabular-nums" data-design-text-token="mono-sm">9 selected</span>
+            </header>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="42">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Smoke</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">42 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="28">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Sanity</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">28 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="164">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Functional / E2E</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">164 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="112">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Regression</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">112 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="36">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">API / Contract</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">36 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="24">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Visual Regression</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">24 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="18">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Accessibility (WCAG)</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">18 specs</span>
+              </label>
+
+              <label class="flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="12">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Performance (Core Web Vitals)</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">12 specs</span>
+              </label>
+
+              <label class="sm:col-span-2 flex items-center justify-between gap-gutter-sm p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-outline cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked class="test-type-cb rounded border-outline bg-surface-container text-primary focus:ring-primary" data-specs="16">
+                  <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Cross-Browser &amp; Mobile Viewport</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">16 specs</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Right: Browser & Viewport Matrix Toggles -->
+          <section class="lg:col-span-5 bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-md">
+              <header class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
+                <div>
+                  <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Browser &amp; Viewport Matrix</h2>
+                  <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Playwright projects &amp; device emulators</p>
+                </div>
+                <span id="selected-browsers-count" class="font-mono text-mono-sm text-on-secondary-container bg-secondary-container px-gutter-sm py-0.5 rounded-sm tabular-nums" data-design-text-token="mono-sm">5 active</span>
+              </header>
+
+              <div class="flex flex-col gap-gutter-sm">
+                <label class="flex items-center justify-between p-gutter-md rounded bg-surface-container-low border border-outline-variant cursor-pointer">
+                  <span class="flex items-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">desktop_windows</span>
+                    <span class="flex flex-col">
+                      <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Chromium</span>
+                      <span class="font-mono text-mono-sm text-on-surface-variant">v131 · 1280×720</span>
+                    </span>
+                  </span>
+                  <input type="checkbox" checked class="browser-cb rounded border-outline bg-surface-container text-primary focus:ring-primary">
+                </label>
+
+                <label class="flex items-center justify-between p-gutter-md rounded bg-surface-container-low border border-outline-variant cursor-pointer">
+                  <span class="flex items-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">desktop_windows</span>
+                    <span class="flex flex-col">
+                      <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Firefox</span>
+                      <span class="font-mono text-mono-sm text-on-surface-variant">v133 · 1280×720</span>
+                    </span>
+                  </span>
+                  <input type="checkbox" checked class="browser-cb rounded border-outline bg-surface-container text-primary focus:ring-primary">
+                </label>
+
+                <label class="flex items-center justify-between p-gutter-md rounded bg-surface-container-low border border-outline-variant cursor-pointer">
+                  <span class="flex items-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">laptop_mac</span>
+                    <span class="flex flex-col">
+                      <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">WebKit</span>
+                      <span class="font-mono text-mono-sm text-on-surface-variant">v18.2 · 1280×720</span>
+                    </span>
+                  </span>
+                  <input type="checkbox" checked class="browser-cb rounded border-outline bg-surface-container text-primary focus:ring-primary">
+                </label>
+
+                <label class="flex items-center justify-between p-gutter-md rounded bg-surface-container-low border border-outline-variant cursor-pointer">
+                  <span class="flex items-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">smartphone</span>
+                    <span class="flex flex-col">
+                      <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Mobile Chrome (Pixel)</span>
+                      <span class="font-mono text-mono-sm text-on-surface-variant">Pixel 7 · 412×915</span>
+                    </span>
+                  </span>
+                  <input type="checkbox" checked class="browser-cb rounded border-outline bg-surface-container text-primary focus:ring-primary">
+                </label>
+
+                <label class="flex items-center justify-between p-gutter-md rounded bg-surface-container-low border border-outline-variant cursor-pointer">
+                  <span class="flex items-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">phone_iphone</span>
+                    <span class="flex flex-col">
+                      <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Mobile Safari (iPhone)</span>
+                      <span class="font-mono text-mono-sm text-on-surface-variant">iPhone 15 · 390×844</span>
+                    </span>
+                  </span>
+                  <input type="checkbox" checked class="browser-cb rounded border-outline bg-surface-container text-primary focus:ring-primary">
+                </label>
+              </div>
+            </div>
+
+            <div class="pt-gutter-sm border-t border-outline-variant flex items-center justify-between font-mono text-mono-sm text-on-surface-variant">
+              <span>Matrix Multiplier</span>
+              <span id="matrix-summary" class="text-on-surface tabular-nums">452 specs × 5 targets = 2,260 jobs</span>
+            </div>
+          </section>
+        </div>
+
+        <!-- Live Playwright CLI Preview Bar -->
+        <section class="bg-surface-container-low border border-outline-variant rounded-md px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <span class="font-mono text-mono-sm text-primary shrink-0">$</span>
+            <code id="cli-preview" class="font-mono text-mono-sm text-on-surface truncate">BASE_URL=https://staging.acme-commerce.dev npx playwright test --workers=4 --retries=2</code>
+          </div>
+          <button id="copy-cli-btn" type="button" class="shrink-0 px-gutter-md py-1 rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container-highest transition-colors duration-state-change">Copy CLI</button>
+        </section>
+
+        <!-- Execution Controls & Primary CTA -->
+        <section class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-xl">
+          <div class="flex flex-wrap items-center gap-gutter-xl">
+            <!-- Parallel Workers Slider (1-8) -->
+            <div class="flex flex-col gap-gutter-xs min-w-[200px]">
+              <div class="flex items-center justify-between">
+                <label for="workers-slider" class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Parallel Workers</label>
+                <span id="workers-val" class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">4 / 8</span>
+              </div>
+              <input id="workers-slider" type="range" min="1" max="8" value="4" class="w-full accent-primary cursor-pointer">
+            </div>
+
+            <!-- Headless / Headed Toggle -->
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Browser Mode</span>
+              <div class="inline-flex rounded bg-surface-container-low border border-outline-variant p-0.5">
+                <button type="button" id="mode-headless" class="px-gutter-md py-1 rounded-sm bg-surface-container-high text-on-surface font-mono text-mono-sm">Headless</button>
+                <button type="button" id="mode-headed" class="px-gutter-md py-1 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-mono-sm">Headed</button>
+              </div>
+            </div>
+
+            <!-- Retry Count Selector -->
+            <label class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Retries on Failure</span>
+              <select id="retries-select" class="rounded bg-surface-container-low border border-outline-variant px-gutter-md py-1.5 font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <option value="0">0 retries</option>
+                <option value="1">1 retry</option>
+                <option value="2" selected>2 retries</option>
+                <option value="3">3 retries</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-gutter-md">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Est. 4m 10s</span>
+            <a href="../live-execution-trace/LiveExecutionTrace.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-opacity duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_circle</span>
+              <span data-design-text-token="label-lg">Run Selected Suite</span>
+            </a>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const envSelect = document.getElementById('env-select');
+      const targetUrl = document.getElementById('target-url');
+      const workersSlider = document.getElementById('workers-slider');
+      const workersVal = document.getElementById('workers-val');
+      const modeHeadless = document.getElementById('mode-headless');
+      const modeHeaded = document.getElementById('mode-headed');
+      const retriesSelect = document.getElementById('retries-select');
+      const typeCbs = document.querySelectorAll('.test-type-cb');
+      const browserCbs = document.querySelectorAll('.browser-cb');
+      const typesCountEl = document.getElementById('selected-types-count');
+      const browsersCountEl = document.getElementById('selected-browsers-count');
+      const matrixSummaryEl = document.getElementById('matrix-summary');
+      const cliPreview = document.getElementById('cli-preview');
+      const copyCliBtn = document.getElementById('copy-cli-btn');
+      const presetBtns = document.querySelectorAll('.preset-btn');
+      const presetStatus = document.getElementById('preset-status');
+
+      let isHeaded = false;
+
+      function updateMatrix() {
+        let specs = 0;
+        let types = 0;
+        typeCbs.forEach(cb => {
+          if (cb.checked) {
+            types++;
+            specs += parseInt(cb.dataset.specs || '0', 10);
+          }
+        });
+        let browsers = 0;
+        browserCbs.forEach(cb => { if (cb.checked) browsers++; });
+        typesCountEl.textContent = types + ' selected';
+        browsersCountEl.textContent = browsers + ' active';
+        matrixSummaryEl.textContent = specs + ' specs × ' + browsers + ' targets = ' + (specs * browsers).toLocaleString() + ' jobs';
+
+        const headedFlag = isHeaded ? ' --headed' : '';
+        cliPreview.textContent = 'BASE_URL=' + targetUrl.value + ' npx playwright test --workers=' + workersSlider.value + ' --retries=' + retriesSelect.value + headedFlag;
+      }
+
+      presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          presetBtns.forEach(b => {
+            b.className = 'preset-btn px-gutter-md py-1 rounded bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md transition-colors duration-state-change';
+          });
+          btn.className = 'preset-btn px-gutter-md py-1 rounded bg-surface-container-high border border-primary/50 text-on-surface font-label text-label-md transition-colors duration-state-change';
+          const mode = btn.dataset.preset;
+          if (mode === 'pr-fast') {
+            typeCbs.forEach((cb, idx) => { cb.checked = idx === 0 || idx === 1 || idx === 4; });
+            browserCbs.forEach((cb, idx) => { cb.checked = idx === 0; });
+            workersSlider.value = 6;
+            retriesSelect.value = '1';
+            presetStatus.textContent = 'Active: PR Fast Gate';
+          } else if (mode === 'visual-a11y') {
+            typeCbs.forEach((cb, idx) => { cb.checked = idx === 5 || idx === 6; });
+            browserCbs.forEach((cb, idx) => { cb.checked = idx === 0 || idx === 2 || idx === 4; });
+            workersSlider.value = 4;
+            retriesSelect.value = '1';
+            presetStatus.textContent = 'Active: Visual + WCAG Audit';
+          } else {
+            typeCbs.forEach(cb => { cb.checked = true; });
+            browserCbs.forEach(cb => { cb.checked = true; });
+            workersSlider.value = 4;
+            retriesSelect.value = '2';
+            presetStatus.textContent = 'Active: Full Nightly';
+          }
+          workersVal.textContent = workersSlider.value + ' / 8';
+          updateMatrix();
+        });
+      });
+
+      copyCliBtn.addEventListener('click', () => {
+        copyCliBtn.textContent = 'Copied';
+        setTimeout(() => { copyCliBtn.textContent = 'Copy CLI'; }, 1200);
+      });
+
+      envSelect.addEventListener('change', () => { targetUrl.value = envSelect.value; updateMatrix(); });
+      targetUrl.addEventListener('input', updateMatrix);
+      retriesSelect.addEventListener('change', updateMatrix);
+      workersSlider.addEventListener('input', () => { workersVal.textContent = workersSlider.value + ' / 8'; updateMatrix(); });
+      modeHeadless.addEventListener('click', () => {
+        isHeaded = false;
+        modeHeadless.className = 'px-gutter-md py-1 rounded-sm bg-surface-container-high text-on-surface font-mono text-mono-sm';
+        modeHeaded.className = 'px-gutter-md py-1 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-mono-sm';
+        updateMatrix();
+      });
+      modeHeaded.addEventListener('click', () => {
+        isHeaded = true;
+        modeHeaded.className = 'px-gutter-md py-1 rounded-sm bg-surface-container-high text-on-surface font-mono text-mono-sm';
+        modeHeadless.className = 'px-gutter-md py-1 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-mono-sm';
+        updateMatrix();
+      });
+      typeCbs.forEach(cb => cb.addEventListener('change', updateMatrix));
+      browserCbs.forEach(cb => cb.addEventListener('change', updateMatrix));
+    })();
+  </script>
+
+
+</body></html>

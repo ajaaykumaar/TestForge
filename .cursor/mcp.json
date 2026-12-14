@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "testforge": {
+      "command": "node",
+      "args": ["${workspaceFolder}/node_modules/tsx/dist/cli.mjs", "${workspaceFolder}/mcp/src/index.ts"],
+      "env": { "TESTFORGE_URL": "http://localhost:4000", "TESTFORGE_TOKEN": "${env:TESTFORGE_TOKEN}" }
+    }
+  }
+}

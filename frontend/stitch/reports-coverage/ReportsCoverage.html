@@ -1,0 +1,505 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TestForge QA — Reports &amp; Coverage</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#10B981',
+        'on-primary': '#022C22',
+        'primary-container': '#064E3B',
+        'on-primary-container': '#6EE7B7',
+        'secondary': '#38BDF8',
+        'on-secondary': '#082F49',
+        'secondary-container': '#0C4A6E',
+        'on-secondary-container': '#7DD3FC',
+        'success': '#10B981',
+        'on-success': '#022C22',
+        'success-container': '#064E3B',
+        'on-success-container': '#6EE7B7',
+        'warning': '#F59E0B',
+        'on-warning': '#451A03',
+        'warning-container': '#451A03',
+        'on-warning-container': '#FCD34D',
+        'error': '#FB7185',
+        'on-error': '#4C0519',
+        'error-container': '#4C0519',
+        'on-error-container': '#FDA4AF',
+        'background': '#020617',
+        'on-background': '#F8FAFC',
+        'surface': '#020617',
+        'surface-container-low': '#0B1120',
+        'surface-container': '#0F172A',
+        'surface-container-high': '#1E293B',
+        'surface-container-highest': '#334155',
+        'on-surface': '#F8FAFC',
+        'on-surface-variant': '#94A3B8',
+        'outline': '#475569',
+        'outline-variant': '#1E293B',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-surface text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 240px Left Navigation Rail -->
+    <aside class="w-[240px] shrink-0 min-h-[1024px] bg-surface-container-low border-r border-outline-variant flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col">
+        <div class="h-14 px-gutter-lg border-b border-outline-variant flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-7 h-7 rounded bg-primary-container border border-primary/40 flex items-center justify-center text-on-primary-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+            </div>
+            <span class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">TestForge QA</span>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant bg-surface-container-high px-1.5 py-0.5 rounded-sm" data-design-text-token="mono-sm">v2.4</span>
+        </div>
+
+        <div class="p-gutter-md border-b border-outline-variant">
+          <div class="px-gutter-sm py-gutter-xs rounded bg-surface-container border border-outline-variant flex items-center justify-between">
+            <div class="flex flex-col min-w-0">
+              <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Workspace</span>
+              <span class="font-mono text-mono-sm text-on-surface truncate" data-design-text-token="mono-sm">acme/web-e2e</span>
+            </div>
+            <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">unfold_more</span>
+          </div>
+        </div>
+
+        <nav aria-label="Primary" class="p-gutter-sm flex flex-col gap-gutter-xs">
+          <a href="../dashboard/Dashboard.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="../test-matrix-runner/TestMatrixRunner.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-lg">Test Matrix &amp; Runner</span>
+          </a>
+          <a href="../test-cases-suites/TestCasesSuites.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_tree</span>
+            <span data-design-text-token="label-lg">Test Cases &amp; Suites</span>
+          </a>
+          <a href="../live-execution-trace/LiveExecutionTrace.html" class="flex items-center justify-between px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_circle</span>
+              <span data-design-text-token="label-lg">Live Execution &amp; Trace</span>
+            </span>
+            <span class="px-1.5 py-0.5 rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">2</span>
+          </a>
+          <a href="../reports-coverage/ReportsCoverage.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">analytics</span>
+            <span data-design-text-token="label-lg">Reports &amp; Coverage</span>
+          </a>
+          <a href="../environments-ci-config/EnvironmentsCIConfig.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change font-label text-label-lg">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings_ethernet</span>
+            <span data-design-text-token="label-lg">Environments &amp; CI</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between px-gutter-sm py-gutter-xs rounded bg-surface-container border border-outline-variant">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">6/8 Workers Online</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-sm px-gutter-xs">
+          <div class="w-7 h-7 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center font-mono text-mono-sm text-on-surface">ML</div>
+          <div class="flex flex-col min-w-0">
+            <span class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">Maya Lin</span>
+            <span class="font-body text-body-sm text-on-surface-variant truncate" data-design-text-token="body-sm">Staff QA Engineer</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-14 px-gutter-xl border-b border-outline-variant bg-surface-container-low flex items-center justify-between gap-gutter-lg">
+        <div class="flex items-center gap-gutter-md">
+          <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Reports &amp; Coverage</h1>
+          <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">run_8f9284 · Full Nightly Regression</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="px-gutter-sm py-1 rounded-sm bg-surface-container border border-outline-variant font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Playwright 1.49.1</span>
+          <span class="px-gutter-sm py-1 rounded-sm bg-surface-container border border-outline-variant font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">main @ 9f4e2a1</span>
+        </div>
+      </header>
+
+      <div class="p-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Summary Cards: Real Failures vs Flaky Tests + Cross-Browser Matrix -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container border border-error/40 rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Real Failures (Deterministic)</h2>
+              <span class="font-mono text-mono-sm text-on-error-container bg-error-container px-gutter-sm py-0.5 rounded-sm" data-design-text-token="mono-sm">BLOCKING</span>
+            </header>
+            <div class="flex items-baseline gap-gutter-sm">
+              <p class="font-headline text-headline-lg text-on-surface tabular-nums" data-design-text-token="headline-lg">3</p>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Failed across all 3 retries</p>
+            </div>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container border border-warning/40 rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Flaky Tests (Recovered on Retry)</h2>
+              <span id="quarantine-badge" class="font-mono text-mono-sm text-on-warning-container bg-warning-container px-gutter-sm py-0.5 rounded-sm" data-design-text-token="mono-sm">11 FLAKY</span>
+            </header>
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-baseline gap-gutter-sm">
+                <p class="font-headline text-headline-lg text-on-surface tabular-nums" data-design-text-token="headline-lg">11</p>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Passed on retry #1 or #2</p>
+              </div>
+              <button id="quarantine-btn" type="button" class="px-gutter-sm py-1 rounded bg-warning-container text-on-warning-container border border-warning/40 font-label text-label-md hover:opacity-90 transition-opacity duration-state-change">Quarantine All</button>
+            </div>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Cross-Browser Coverage</h2>
+              <span class="font-mono text-mono-sm text-on-success-container bg-success-container px-gutter-sm py-0.5 rounded-sm" data-design-text-token="mono-sm">5 TARGETS</span>
+            </header>
+            <div class="grid grid-cols-5 gap-1 font-mono text-mono-sm tabular-nums text-center">
+              <div class="p-1 rounded bg-surface-container-low"><div class="text-on-surface-variant">Chr</div><div class="text-on-success-container">99%</div></div>
+              <div class="p-1 rounded bg-surface-container-low"><div class="text-on-surface-variant">FF</div><div class="text-on-success-container">98%</div></div>
+              <div class="p-1 rounded bg-surface-container-low"><div class="text-on-surface-variant">WK</div><div class="text-on-warning-container">96%</div></div>
+              <div class="p-1 rounded bg-surface-container-low"><div class="text-on-surface-variant">Px7</div><div class="text-on-success-container">99%</div></div>
+              <div class="p-1 rounded bg-surface-container-low"><div class="text-on-surface-variant">iOS</div><div class="text-on-warning-container">96%</div></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- Interactive Visual Regression Comparison + Core Web Vitals -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+          <!-- Interactive Visual Regression Comparison Card -->
+          <section class="lg:col-span-7 bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+              <div>
+                <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Visual Regression Comparison</h2>
+                <p class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">checkout-order-summary.png · 1280×720 · 2.4% pixel delta</p>
+              </div>
+              <div class="inline-flex rounded bg-surface-container-low border border-outline-variant p-0.5 font-mono text-mono-sm">
+                <button type="button" data-diff-mode="baseline" class="diff-tab px-gutter-sm py-1 rounded-sm text-on-surface-variant hover:text-on-surface">Baseline</button>
+                <button type="button" data-diff-mode="actual" class="diff-tab px-gutter-sm py-1 rounded-sm text-on-surface-variant hover:text-on-surface">Actual</button>
+                <button type="button" data-diff-mode="diff" class="diff-tab px-gutter-sm py-1 rounded-sm bg-surface-container-high text-on-surface">Diff Overlay</button>
+              </div>
+            </header>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <div class="p-gutter-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
+                <span class="font-mono text-mono-sm text-on-surface-variant">BASELINE (main)</span>
+                <div class="p-gutter-md rounded bg-surface border border-outline-variant flex flex-col gap-2">
+                  <div class="h-3 w-28 rounded-sm bg-surface-container-highest"></div>
+                  <div class="h-2.5 w-full rounded-sm bg-surface-container-high"></div>
+                  <div class="h-8 w-full rounded bg-primary-container border border-primary/40 flex items-center justify-center font-mono text-mono-sm text-on-primary-container">Pay $79.20</div>
+                </div>
+              </div>
+
+              <div class="p-gutter-md rounded bg-surface-container-low border border-error/40 flex flex-col gap-gutter-sm">
+                <span id="diff-right-label" class="font-mono text-mono-sm text-on-error-container">DIFF OVERLAY (2.4% delta)</span>
+                <div class="p-gutter-md rounded bg-surface border border-outline-variant flex flex-col gap-2">
+                  <div class="h-3 w-28 rounded-sm bg-surface-container-highest"></div>
+                  <div class="h-2.5 w-full rounded-sm bg-surface-container-high"></div>
+                  <div class="h-8 w-full rounded bg-error-container border border-error flex items-center justify-center font-mono text-mono-sm text-on-error-container">Pay $79.20 (Shifted +4px)</div>
+                </div>
+              </div>
+            </div>
+
+            <footer class="flex items-center justify-between gap-gutter-md pt-gutter-sm border-t border-outline-variant">
+              <div class="flex items-center gap-gutter-sm flex-1 max-w-xs">
+                <span class="font-mono text-mono-sm text-on-surface-variant">Overlay</span>
+                <input type="range" min="0" max="100" value="65" aria-label="Diff overlay opacity" class="flex-1 accent-primary">
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" class="px-gutter-md py-1.5 rounded bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container-highest">Flag Regression</button>
+                <button type="button" class="px-gutter-md py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90">Approve Baseline</button>
+              </div>
+            </footer>
+          </section>
+
+          <!-- Lighthouse / Core Web Vitals Bar Breakdown -->
+          <section class="lg:col-span-5 bg-surface-container border border-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md">
+            <header class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
+              <div>
+                <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Lighthouse / Core Web Vitals</h2>
+                <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">p75 field &amp; synthetic lab budgets</p>
+              </div>
+              <span class="font-mono text-mono-sm text-on-success-container bg-success-container px-gutter-sm py-0.5 rounded-sm tabular-nums" data-design-text-token="mono-sm">SCORE 94</span>
+            </header>
+
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-mono text-mono-sm">
+                  <span class="text-on-surface">LCP (Largest Contentful Paint)</span>
+                  <span class="text-on-success-container tabular-nums">1.8s / 2.5s</span>
+                </div>
+                <div class="h-2.5 w-full rounded-sm bg-surface-container-low overflow-hidden">
+                  <div class="h-full bg-success rounded-sm" style="width: 72%"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-mono text-mono-sm">
+                  <span class="text-on-surface">CLS (Cumulative Layout Shift)</span>
+                  <span class="text-on-success-container tabular-nums">0.03 / 0.10</span>
+                </div>
+                <div class="h-2.5 w-full rounded-sm bg-surface-container-low overflow-hidden">
+                  <div class="h-full bg-success rounded-sm" style="width: 30%"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-mono text-mono-sm">
+                  <span class="text-on-surface">INP (Interaction to Next Paint)</span>
+                  <span class="text-on-success-container tabular-nums">94ms / 200ms</span>
+                </div>
+                <div class="h-2.5 w-full rounded-sm bg-surface-container-low overflow-hidden">
+                  <div class="h-full bg-success rounded-sm" style="width: 47%"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-mono text-mono-sm">
+                  <span class="text-on-surface">TTFB (Time to First Byte)</span>
+                  <span class="text-on-warning-container tabular-nums">310ms / 250ms</span>
+                </div>
+                <div class="h-2.5 w-full rounded-sm bg-surface-container-low overflow-hidden">
+                  <div class="h-full bg-warning rounded-sm" style="width: 88%"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- WCAG Axe Violation Table -->
+        <section class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">WCAG 2.1 AA Axe Violations</h2>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">3 rules · 7 nodes affected</span>
+          </div>
+
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="bg-surface-container border border-outline-variant rounded-md overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-surface-container-low border-b border-outline-variant">
+                <tr>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant">Severity</th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant">Axe Rule</th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant">Target Selector</th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant">Route</th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant text-right">Nodes</th>
+                  <th scope="col" class="px-gutter-lg py-gutter-sm font-label text-label-md text-on-surface-variant text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant">
+                <tr class="hover:bg-surface-container-high/50">
+                  <td class="px-gutter-lg py-gutter-md"><span class="px-gutter-sm py-0.5 rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm">CRITICAL</span></td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface">button-name</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">button.cart-qty-inc</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">/cart</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface text-right tabular-nums">2</td>
+                  <td class="px-gutter-lg py-gutter-md text-right"><button type="button" data-wcag-id="button-name" class="wcag-inspect font-label text-label-md text-secondary hover:underline">Inspect</button></td>
+                </tr>
+                <tr class="hover:bg-surface-container-high/50">
+                  <td class="px-gutter-lg py-gutter-md"><span class="px-gutter-sm py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">SERIOUS</span></td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface">color-contrast</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">[data-testid=&#34;promo-hint&#34;]</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">/checkout</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface text-right tabular-nums">4</td>
+                  <td class="px-gutter-lg py-gutter-md text-right"><button type="button" data-wcag-id="color-contrast" class="wcag-inspect font-label text-label-md text-secondary hover:underline">Inspect</button></td>
+                </tr>
+                <tr class="hover:bg-surface-container-high/50">
+                  <td class="px-gutter-lg py-gutter-md"><span class="px-gutter-sm py-0.5 rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">MODERATE</span></td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface">landmark-one-main</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">div#legacy-banner</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-variant">/catalog</td>
+                  <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface text-right tabular-nums">1</td>
+                  <td class="px-gutter-lg py-gutter-md text-right"><button type="button" data-wcag-id="landmark-one-main" class="wcag-inspect font-label text-label-md text-secondary hover:underline">Inspect</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- WCAG Violation Detail Drawer -->
+  <div id="wcag-drawer" hidden class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-surface-container border-l border-outline-variant flex flex-col justify-between p-gutter-xl">
+    <div class="flex flex-col gap-gutter-lg">
+      <header class="flex items-start justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <span id="drawer-severity" class="self-start px-gutter-sm py-0.5 rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm">CRITICAL</span>
+          <h2 id="drawer-rule" class="font-headline text-headline-md text-on-surface">button-name</h2>
+          <p id="drawer-route" class="font-mono text-mono-sm text-on-surface-variant">/cart · 2 nodes affected</p>
+        </div>
+        <button id="drawer-close" type="button" aria-label="Close violation drawer" class="w-8 h-8 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-md text-on-surface-variant">Target Selector</span>
+        <code id="drawer-selector" class="p-gutter-sm rounded bg-surface border border-outline-variant font-mono text-mono-sm text-on-surface">button.cart-qty-inc</code>
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-md text-on-surface-variant">Captured DOM Snippet</span>
+        <pre id="drawer-snippet" class="p-gutter-md rounded bg-surface border border-outline-variant font-mono text-mono-sm text-on-surface-variant whitespace-pre-wrap">&lt;button class=&#34;cart-qty-inc&#34;&gt;+&lt;/button&gt;</pre>
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-md text-on-surface-variant">Remediation</span>
+        <p id="drawer-fix" class="font-body text-body-sm text-on-surface">Add an explicit aria-label=&#34;Increase quantity&#34; or visually hidden text inside the icon button.</p>
+      </div>
+    </div>
+
+    <footer class="pt-gutter-md border-t border-outline-variant flex items-center justify-end gap-gutter-sm">
+      <button id="drawer-done" type="button" class="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90">Mark Acknowledged</button>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.diff-tab');
+      const label = document.getElementById('diff-right-label');
+      const labels = {
+        baseline: 'BASELINE (main)',
+        actual: 'ACTUAL (PR #482)',
+        diff: 'DIFF OVERLAY (2.4% delta)'
+      };
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          tabs.forEach(t => { t.className = 'diff-tab px-gutter-sm py-1 rounded-sm text-on-surface-variant hover:text-on-surface'; });
+          tab.className = 'diff-tab px-gutter-sm py-1 rounded-sm bg-surface-container-high text-on-surface';
+          label.textContent = labels[tab.dataset.diffMode] || labels.diff;
+        });
+      });
+
+      const qBtn = document.getElementById('quarantine-btn');
+      const qBadge = document.getElementById('quarantine-badge');
+      let quarantined = false;
+      qBtn.addEventListener('click', () => {
+        quarantined = !quarantined;
+        qBadge.textContent = quarantined ? 'QUARANTINED' : '11 FLAKY';
+        qBtn.textContent = quarantined ? 'Unquarantine' : 'Quarantine All';
+      });
+
+      const drawer = document.getElementById('wcag-drawer');
+      const dSev = document.getElementById('drawer-severity');
+      const dRule = document.getElementById('drawer-rule');
+      const dRoute = document.getElementById('drawer-route');
+      const dSel = document.getElementById('drawer-selector');
+      const dSnip = document.getElementById('drawer-snippet');
+      const dFix = document.getElementById('drawer-fix');
+
+      const wcagData = {
+        'button-name': {
+          sev: 'CRITICAL',
+          sevClass: 'self-start px-gutter-sm py-0.5 rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm',
+          route: '/cart · 2 nodes affected',
+          sel: 'button.cart-qty-inc',
+          snip: '<button class="cart-qty-inc">+</button>',
+          fix: 'Add an explicit aria-label="Increase quantity" or visually hidden text inside the icon button.'
+        },
+        'color-contrast': {
+          sev: 'SERIOUS',
+          sevClass: 'self-start px-gutter-sm py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm',
+          route: '/checkout · 4 nodes affected',
+          sel: '[data-testid="promo-hint"]',
+          snip: '<span data-testid="promo-hint" class="text-slate-600">Optional</span>',
+          fix: 'Increase foreground contrast to at least 4.5:1 against the card surface.'
+        },
+        'landmark-one-main': {
+          sev: 'MODERATE',
+          sevClass: 'self-start px-gutter-sm py-0.5 rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm',
+          route: '/catalog · 1 node affected',
+          sel: 'div#legacy-banner',
+          snip: '<div id="legacy-banner">Seasonal Sale</div>',
+          fix: 'Wrap primary page content in a semantic <main> landmark element.'
+        }
+      };
+
+      document.querySelectorAll('.wcag-inspect').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.wcagId;
+          const item = wcagData[id];
+          if (!item) return;
+          dSev.textContent = item.sev;
+          dSev.className = item.sevClass;
+          dRule.textContent = id;
+          dRoute.textContent = item.route;
+          dSel.textContent = item.sel;
+          dSnip.textContent = item.snip;
+          dFix.textContent = item.fix;
+          drawer.hidden = false;
+        });
+      });
+
+      document.getElementById('drawer-close').addEventListener('click', () => { drawer.hidden = true; });
+      document.getElementById('drawer-done').addEventListener('click', () => { drawer.hidden = true; });
+    })();
+  </script>
+
+
+</body></html>

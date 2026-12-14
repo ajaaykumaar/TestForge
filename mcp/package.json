@@ -1,0 +1,21 @@
+{
+  "name": "testforge-mcp",
+  "version": "2.4.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server exposing TestForge (author, validate, run, inspect, raise PR) to AI tools in code editors",
+  "bin": { "testforge-mcp": "src/index.ts" },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "testforge-qa",
+  "version": "2.4.0",
+  "private": true,
+  "description": "Browser-managed Playwright test automation control plane (TestForge QA)",
+  "workspaces": [
+    "framework",
+    "server",
+    "demo-app",
+    "mcp"
+  ],
+  "scripts": {
+    "setup": "npm install && npm run browsers",
+    "browsers": "npx playwright install --with-deps chromium firefox webkit",
+    "browsers:chromium": "npx playwright install chromium",
+    "start": "npm run start -w server",
+    "dev": "npm run dev -w server",
+    "demo": "npm run start -w demo-app",
+    "mcp": "npm run start -w testforge-mcp",
+    "validate:generated": "npm run validate:generated -w server --",
+    "branch-protection": "node scripts/setup-branch-protection.mjs",
+    "test": "npm run test -w framework",
+    "test:server": "npm test -w server",
+    "test:smoke": "npm run test:smoke -w framework",
+    "test:regression": "npm run test:regression -w framework",
+    "typecheck": "npm run typecheck -w framework && npm run typecheck -w server && npm run typecheck -w demo-app && npm run typecheck -w testforge-mcp"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

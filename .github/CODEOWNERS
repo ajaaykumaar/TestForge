@@ -1,0 +1,8 @@
+# Replace the team handles with your own. With branch protection's "require code owner review",
+# every AI-generated spec PR needs a QA owner's approval before it can merge.
+*                               @your-org/qa-platform
+/framework/tests/generated/     @your-org/qa-reviewers
+/framework/baselines/           @your-org/qa-reviewers
+/framework/fixtures/            @your-org/qa-platform
+/.github/                       @your-org/qa-platform
+/scripts/                       @your-org/qa-platform

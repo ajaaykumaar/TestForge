@@ -1,0 +1,53 @@
+name: TestForge setup
+description: Node + npm ci + Playwright browsers (cached) and, optionally, the demo target app.
+inputs:
+  browsers:
+    description: Space-separated Playwright browsers to install (chromium firefox webkit)
+    default: chromium
+  start-demo:
+    description: Start the bundled demo app on :4100 and wait for it
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci --no-audit --no-fund
+
+    - name: Resolve Playwright version
+      id: pw
+      shell: bash
+      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache browsers
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: pw-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ inputs.browsers }}
+
+    - name: Install browsers
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install --with-deps ${{ inputs.browsers }}
+
+    - name: Install OS deps (cache hit)
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npx playwright install-deps ${{ inputs.browsers }}
+
+    - name: Start demo app
+      if: inputs.start-demo == 'true'
+      shell: bash
+      run: |
+        nohup npm run demo > demo-app.log 2>&1 &
+        for i in $(seq 1 60); do
+          if curl -sf http://localhost:4100/ > /dev/null; then echo "demo app up"; exit 0; fi
+          sleep 1
+        done
+        echo "::error::demo app did not start"; cat demo-app.log; exit 1
