@@ -11,6 +11,30 @@ A QA workspace for web and mobile teams. You generate test cases, validate them,
   - Assign stories, and have the assignment written back to the board.
 - **AI:** generation, healing and a chat assistant. Supported providers are Claude, GitHub Copilot (GitHub Models), Gemini, Grok, OpenAI, Azure OpenAI, Mistral, OpenRouter and local Ollama.
 
+## About the author
+
+**Ajaykumar R. Yadav** · [LinkedIn](https://www.linkedin.com/in/ajaykumar-yadav-4784b122)
+
+I am a QA engineer with **13 years of experience in manual and automation testing**. I built TestForge with Claude Code to show how I use AI tools across the whole testing cycle. AI generates the test plan and the test cases and runs them; I review, approve and sign off.
+
+**What this repository shows**
+
+- **Playwright automation, built from scratch.** TypeScript with Cucumber BDD (playwright-bdd): a shared step library, plus UI, API, data-driven and accessibility scenarios that run across browsers and emulated devices.
+- **AI-assisted QA with Claude:**
+  - Test plans generated from requirement documents (PRD, BRD, FRD).
+  - Test cases generated from those plans and from Jira or GitHub stories.
+  - Scenarios validated against the step library before they run.
+  - Failures analysed and broken locators healed, with every change reviewed by a person.
+- **The full QA process in one place:** requirements → test cases → automated and manual execution → defects → release sign-off, with traceability from each story to its results.
+- **CI-ready delivery:** suites go to GitHub as pull requests, and GitHub Actions runs them as a gate on each change.
+
+**Experience**
+
+- **Manual testing:** test planning, test case design, execution and defect tracking across 13 years of projects.
+- **Playwright:** hands-on, framework-level. The framework in this repository is my own work.
+- **Selenium:** at Capgemini I worked on client projects that used Selenium frameworks the QA Center of Excellence (CoE) team had already built.
+- **Other tools:** TestForge can export a suite as a Selenium, Cypress or WebdriverIO project, and CI checks that those exports compile. My own framework-building experience is in Playwright.
+
 ## Quick start
 
 ```bash
