@@ -30,7 +30,40 @@ export interface SsoProvider {
   defaultProjects: string[];
   /** Treat the provider's email as verified even without email_verified (single-tenant Entra apps only). */
   trustEmail: boolean;
+  /** How long a sign-in through this provider lasts before the provider is asked again (hours, 1–168). */
+  sessionHours: number;
+  /** Personal API tokens of its users pause after this many days without a sign-in through it (0 = never). */
+  tokenDays: number;
   createdAt: string; updatedAt: string;
+}
+
+export const SSO_SESSION_HOURS = 12;
+export const SSO_TOKEN_DAYS = 30;
+
+const intIn = (v: unknown, min: number, max: number, def: number, what: string) => {
+  if (v === undefined || v === null || v === '') return def;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${what} must be a whole number from ${min} to ${max}`);
+  return n;
+};
+
+/**
+ * Why a single-sign-on user's API tokens are paused, or null. An SSO sign-in is the only proof that the provider still
+ * accepts someone, so tokens of people who must use SSO stop working when that proof is older than the provider's
+ * tokenDays: someone who left the organization loses API access too, not only the browser.
+ * People who may still sign in with a password are not affected (the password is their proof).
+ */
+export function apiTokensPaused(
+  u: { sso?: { provider: string; linkedAt: string; lastLoginAt?: string }[]; passwordless?: boolean; role: Role },
+  providers: Pick<SsoProvider, 'id' | 'name' | 'tokenDays'>[], passwordAllowed: boolean, now = Date.now(),
+): string | null {
+  if (!u.passwordless && passwordAllowed) return null;
+  const links = (u.sso ?? []).map((l) => ({ l, p: providers.find((x) => x.id === l.provider) })).filter((x) => x.p);
+  if (!links.length) return null;
+  const latest = links.map(({ l, p }) => ({ at: Date.parse(l.lastLoginAt ?? l.linkedAt), p: p! })).sort((a, b) => b.at - a.at)[0];
+  const days = latest.p.tokenDays;
+  if (!days || !(now - latest.at > days * 86_400_000)) return null;
+  return `API tokens are paused: no sign-in with ${latest.p.name} for more than ${days} days. Sign in with it once to resume them.`;
 }
 
 const ROLES: Role[] = ['viewer', 'runner', 'admin'];
@@ -75,6 +108,8 @@ export function normaliseProvider(input: Record<string, unknown>, prev?: SsoProv
     syncRole: pick('syncRole') === 'always' ? 'always' : 'create',
     defaultProjects: list(pick('defaultProjects') ?? ['*']),
     trustEmail: !!pick('trustEmail'),
+    sessionHours: intIn(pick('sessionHours'), 1, 168, SSO_SESSION_HOURS, 'Session length (hours)'),
+    tokenDays: intIn(pick('tokenDays'), 0, 365, SSO_TOKEN_DAYS, 'API token pause (days)'),
   };
   for (const d of out.allowedDomains) if (!DOMAIN_RE.test(d)) throw new Error(`"${d}" is not a domain`);
   if (!out.defaultProjects.length) out.defaultProjects = ['*'];

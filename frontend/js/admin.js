@@ -282,6 +282,7 @@ async function ssoPage(page) {
         <div class="card-body"><dl class="kv">
           <dt>Redirect URI</dt><dd class="mono-sm">${redirect(p.id)}</dd>
           <dt>Client</dt><dd class="mono-sm">${p.clientId}${p.hasSecret ? ' · secret stored' : ' · public client (PKCE)'}</dd>
+          <dt>Sessions</dt><dd>Sign-ins last ${p.sessionHours} h · API tokens pause ${p.tokenDays ? `after ${p.tokenDays} days without a sign-in here` : 'never'}</dd>
           <dt>Who can sign in</dt><dd>${p.allowedDomains.length ? `Verified emails at ${p.allowedDomains.join(', ')}` : 'Anyone the provider signs in'}${p.autoCreate ? '; accounts are created on first sign-in' : '; existing TestForge accounts only'}</dd>
           <dt>Roles</dt><dd>${p.rules.length ? p.rules.map((r) => html`<span class="chip" style="margin-right:4px">${r.claim} = ${r.value} → ${ROLE[r.role]}</span>`) : ''} ${p.defaultRole === 'none' ? 'Nobody else' : `Otherwise ${ROLE[p.defaultRole]}`}${p.syncRole === 'always' ? ' · updated at every sign-in' : ' · set when the account is created'}</dd>
         </dl></div></section>`) : html`<section class="card">${empty('key', 'No sign-on providers', 'Add one to let people use their organization account. Password sign-in keeps working.')}</section>`}
@@ -308,11 +309,13 @@ async function ssoPage(page) {
       { name: 'defaultProjects', label: 'Projects for new accounts', value: (p?.defaultProjects ?? ['*']).join(', '), hint: `* = all, or ids: ${projects.map((x) => x.id).join(', ')}` },
       { name: 'autoCreate', label: 'Create accounts on first sign-in', type: 'switch', value: p?.autoCreate ?? true },
       { name: 'syncRole', label: 'Update the role at every sign-in', type: 'switch', value: p?.syncRole === 'always', hint: 'Off: rules only set the role of new accounts' },
+      { name: 'sessionHours', label: 'Sign-in lasts (hours)', type: 'number', value: p?.sessionHours ?? 12, hint: '1–168. Then the provider is asked again, so someone it no longer accepts is out' },
+      { name: 'tokenDays', label: 'Pause API tokens after (days)', type: 'number', value: p?.tokenDays ?? 30, hint: 'Without a sign-in through this provider. 0 = never. Not for people who may still use a password' },
       ...(k === 'entra' ? [{ name: 'trustEmail', label: 'Trust the email Entra sends', type: 'switch', value: !!p?.trustEmail, hint: 'Entra does not mark emails verified. Only for single-tenant apps whose users cannot change their email.' }] : []),
       { name: 'enabled', label: 'Show on the sign-in page', type: 'switch', value: p?.enabled ?? true },
     ];
     const toBody = (v) => ({
-      ...v, syncRole: v.syncRole ? 'always' : 'create',
+      ...v, syncRole: v.syncRole ? 'always' : 'create', sessionHours: Number(v.sessionHours), tokenDays: Number(v.tokenDays),
       rules: String(v.rules ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
         const m = /^([^=\s]+)\s*=\s*(.+?)\s*->\s*(viewer|runner|admin)$/i.exec(l);
         if (!m) throw new Error(`Rule "${l}": write claim=value -> role`);

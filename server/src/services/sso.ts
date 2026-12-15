@@ -15,12 +15,14 @@ import * as oidc from 'openid-client';
 import { decrypt, encrypt } from '../lib/crypto';
 import { JsonStore } from '../lib/json-store';
 import type { Role } from '../lib/security';
-import { domainAllowed, isLocalHttp, issuerOf, mapRole, normaliseProvider, safeNext, verifiedEmail, type SsoProvider } from '../lib/sso';
+import { apiTokensPaused, domainAllowed, isLocalHttp, issuerOf, mapRole, normaliseProvider, safeNext, verifiedEmail, SSO_SESSION_HOURS, SSO_TOKEN_DAYS, type SsoProvider } from '../lib/sso';
 import { projects } from './projects';
-import { users, type UserRecord } from './users';
+import { setApiTokenGate, users, type UserRecord } from './users';
 
 interface Store { providers: SsoProvider[]; passwordLogin: 'all' | 'admins' }
 const store = new JsonStore<Store>('sso.json', () => ({ providers: [], passwordLogin: 'all' }));
+/** Providers saved before session and token limits existed get the defaults. */
+const providers = (): SsoProvider[] => store.get().providers.map((p) => ({ ...p, sessionHours: p.sessionHours ?? SSO_SESSION_HOURS, tokenDays: p.tokenDays ?? SSO_TOKEN_DAYS }));
 
 /** Public view: no secret, but whether one is set. */
 const view = (p: SsoProvider) => { const { clientSecret, ...rest } = p; return { ...rest, hasSecret: !!clientSecret, issuer: issuerOf(p) }; };
@@ -49,7 +51,7 @@ const prune = () => { const now = Date.now(); for (const [k, v] of pending) if (
 export class SsoError extends Error {}
 
 export const sso = {
-  list: () => store.get().providers.map(view),
+  list: () => providers().map(view),
   settings: () => ({ passwordLogin: store.get().passwordLogin }),
   /** Login page: enabled providers only, names and ids. */
   publicList: () => ({
@@ -57,7 +59,7 @@ export const sso = {
     passwordLogin: store.get().passwordLogin,
   }),
   get(id: string) {
-    const p = store.get().providers.find((x) => x.id === id);
+    const p = providers().find((x) => x.id === id);
     if (!p) throw new Error('Provider not found');
     return p;
   },
@@ -149,6 +151,12 @@ export const sso = {
 };
 
 /** Which account (and role) an authenticated identity gets. Exported for tests. */
+/** How long a session started by this provider lasts (ms). */
+export const ssoSessionMs = (id: string) => (providers().find((p) => p.id === id)?.sessionHours ?? SSO_SESSION_HOURS) * 3_600_000;
+
+// API tokens of people who must sign in with SSO pause when their last SSO sign-in is too old (see apiTokensPaused).
+setApiTokenGate((u) => apiTokensPaused(u, providers(), sso.passwordAllowed(u.role)));
+
 export function resolveAccount(p: SsoProvider, claims: Record<string, unknown>): { user: UserRecord; created: boolean; email: string } {
   const sub = String(claims.sub);
   const email = verifiedEmail(p, claims);

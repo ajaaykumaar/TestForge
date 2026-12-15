@@ -59,7 +59,7 @@ export const SESSION_IDLE_MS = 24 * 3_600_000;
 const MAX_SESSIONS = 2000;
 const TOUCH_PERSIST_MS = 5 * 60_000; // lastSeen is written back at most this often
 
-export interface SessionRecord { idHash: string; fp: string; created: number; lastSeen: number }
+export interface SessionRecord { idHash: string; fp: string; created: number; lastSeen: number; /** Total lifetime when shorter than SESSION_TTL_MS (single sign-on). */ ttl?: number }
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 export const tokenFingerprint = (token: string) => sha256(`testforge-token:${token}`);
@@ -72,7 +72,7 @@ export class SessionStore {
     for (const r of Array.isArray(initial) ? initial : []) {
       if (r && typeof r.idHash === 'string' && /^[a-f0-9]{64}$/.test(r.idHash) && typeof r.fp === 'string'
         && Number.isFinite(r.created) && Number.isFinite(r.lastSeen)) {
-        this.map.set(r.idHash, { idHash: r.idHash, fp: r.fp, created: r.created, lastSeen: r.lastSeen });
+        this.map.set(r.idHash, { idHash: r.idHash, fp: r.fp, created: r.created, lastSeen: r.lastSeen, ...(Number.isFinite(r.ttl) && r.ttl > 0 ? { ttl: r.ttl } : {}) });
         this.persisted.set(r.idHash, r.lastSeen);
       }
     }
@@ -82,11 +82,11 @@ export class SessionStore {
   get size() { return this.map.size; }
 
   /** Starts a session for a token; returns the cookie value (shown to nobody else, stored only hashed). */
-  create(token: Pick<TokenEntry, 'fp'>): string {
+  create(token: Pick<TokenEntry, 'fp'>, ttlMs?: number): string {
     this.prune();
     const id = crypto.randomBytes(32).toString('base64url');
     const t = this.now();
-    this.map.set(sha256(id), { idHash: sha256(id), fp: token.fp, created: t, lastSeen: t });
+    this.map.set(sha256(id), { idHash: sha256(id), fp: token.fp, created: t, lastSeen: t, ...(ttlMs && ttlMs < SESSION_TTL_MS ? { ttl: ttlMs } : {}) });
     while (this.map.size > MAX_SESSIONS) this.map.delete(this.map.keys().next().value!); // oldest first
     this.save();
     return id;
@@ -114,7 +114,7 @@ export class SessionStore {
     return ok;
   }
 
-  private expired(r: SessionRecord, t: number) { return t - r.created > SESSION_TTL_MS || t - r.lastSeen > SESSION_IDLE_MS; }
+  private expired(r: SessionRecord, t: number) { return t - r.created > (r.ttl ?? SESSION_TTL_MS) || t - r.lastSeen > SESSION_IDLE_MS; }
 
   private prune() {
     const t = this.now();

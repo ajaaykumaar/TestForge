@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, before, after } from 'node:test';
-import { domainAllowed, issuerOf, mapRole, normaliseProvider, safeNext, verifiedEmail } from '../src/lib/sso';
+import { apiTokensPaused, domainAllowed, issuerOf, mapRole, normaliseProvider, safeNext, verifiedEmail } from '../src/lib/sso';
+import { SessionStore, SESSION_TTL_MS } from '../src/lib/security';
 import { startMockIdp } from './helpers/mock-idp';
 
 process.env.TF_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-sso-'));
@@ -51,6 +52,46 @@ describe('provider settings', () => {
     assert.equal(domainAllowed({ kind: 'google', allowedDomains: ['acme.com'] }, 'a@acme.com', { hd: 'other.com' }), false);
     assert.equal(safeNext('/#/runs/run_1'), '/#/runs/run_1');
     for (const bad of ['https://evil.example', '//evil.example', '/\\evil', 'javascript:alert(1)']) assert.equal(safeNext(bad), '/');
+  });
+});
+
+describe('leaving the organization', () => {
+  it('validates session and token limits, with defaults', () => {
+    const p = normaliseProvider({ kind: 'google', clientId: 'c' });
+    assert.deepEqual([p.sessionHours, p.tokenDays], [12, 30]);
+    assert.deepEqual([normaliseProvider({ kind: 'google', clientId: 'c', sessionHours: '8', tokenDays: 0 }).sessionHours, normaliseProvider({ kind: 'google', clientId: 'c', tokenDays: 0 }).tokenDays], [8, 0]);
+    assert.throws(() => normaliseProvider({ kind: 'google', clientId: 'c', sessionHours: 0 }), /1 to 168/);
+    assert.throws(() => normaliseProvider({ kind: 'google', clientId: 'c', tokenDays: 1.5 }), /0 to 365/);
+  });
+
+  it('pauses API tokens of SSO-only people whose last SSO sign-in is too old', () => {
+    const day = 86_400_000;
+    const now = Date.parse('2026-12-15T12:00:00Z');
+    const providers = [{ id: 'corp', name: 'Acme SSO', tokenDays: 30 }];
+    const user = (daysAgo: number, extra: object = {}) => ({ role: 'runner' as const, passwordless: true, sso: [{ provider: 'corp', linkedAt: '2026-01-01T00:00:00Z', lastLoginAt: new Date(now - daysAgo * day).toISOString() }], ...extra });
+    assert.equal(apiTokensPaused(user(29), providers, false, now), null);
+    assert.match(apiTokensPaused(user(31), providers, false, now)!, /no sign-in with Acme SSO for more than 30 days/);
+    assert.equal(apiTokensPaused(user(31, { passwordless: false }), providers, true, now), null, 'may still use a password: not paused');
+    assert.match(apiTokensPaused(user(31, { passwordless: false }), providers, false, now)!, /paused/, 'password sign-in is limited to admins: paused');
+    assert.equal(apiTokensPaused(user(400), [{ ...providers[0], tokenDays: 0 }], false, now), null, '0 = never');
+    assert.equal(apiTokensPaused(user(400), [], false, now), null, 'provider deleted: nothing to check against');
+    assert.equal(apiTokensPaused({ role: 'runner', passwordless: false }, providers, false, now), null, 'not an SSO user');
+  });
+
+  it('ends sessions after their own lifetime', () => {
+    let t = 1_000_000;
+    const store = new SessionStore([], undefined, () => t);
+    const tokens = [{ name: 'Quinn', role: 'runner' as const, id: 'u1', fp: 'fp1', token: '' }];
+    const sso = store.create(tokens[0], 12 * 3_600_000);
+    const pwd = store.create(tokens[0]);
+    t += 11 * 3_600_000;
+    assert.ok(store.resolve(sso, tokens) && store.resolve(pwd, tokens));
+    t += 2 * 3_600_000;
+    assert.equal(store.resolve(sso, tokens), null, 'SSO session over after 12 h');
+    assert.ok(store.resolve(pwd, tokens), 'password session keeps its 7 days');
+    const kept = new SessionStore([{ idHash: 'a'.repeat(64), fp: 'fp1', created: t, lastSeen: t, ttl: 3_600_000 }], undefined, () => t + 2 * 3_600_000);
+    assert.equal(kept.size, 0, 'the lifetime survives a restart');
+    assert.ok(SESSION_TTL_MS > 12 * 3_600_000);
   });
 });
 
@@ -106,6 +147,18 @@ describe('sign-in flow (mock OpenID provider)', () => {
     const r3 = await sso.finish('corp', c.callback, c.state);
     assert.equal(r3.user.username, 'boss');
     assert.equal(r3.user.role, 'admin', "syncRole 'create' leaves existing roles alone");
+  });
+
+  it('pauses the API tokens of an SSO-only account when its last SSO sign-in is too old', async (t) => {
+    const { users } = await import('../src/services/users');
+    const quinn = users.list().find((u) => u.username === 'quinn')!;
+    const { token } = users.createToken(quinn.id, 'ci');
+    assert.equal(users.principalForApiToken(token)?.name, 'Quinn QA');
+    assert.equal(users.getPublic(quinn.id).apiTokensPaused, undefined);
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now + 31 * 86_400_000);
+    assert.equal(users.principalForApiToken(token), null, 'paused after 30 days');
+    assert.match(users.getPublic(quinn.id).apiTokensPaused!, /Sign in with it once/);
   });
 
   it('refuses tampered tokens, replays, foreign browsers, cancelled sign-ins, and disallowed people', async () => {

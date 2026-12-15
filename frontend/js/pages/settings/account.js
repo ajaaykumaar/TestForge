@@ -12,6 +12,7 @@ export default async function account(el) {
         <dt>Last sign-in</dt><dd>${fmtAgo(me.lastLoginAt)}</dd>
         <dt>Single sign-on</dt><dd>${me.sso?.length ? me.sso.map((l) => `${l.provider} (last ${fmtAgo(l.lastLoginAt)})`).join(', ') : '—'}${me.passwordless ? html`<div class="muted label-sm">Signs in with single sign-on only</div>` : ''}</dd></dl><p class="muted body-sm">Your admin manages your role, projects and board identities.</p></div></section>
       <section class="card"><div class="card-head">${icon('key', 'sm')}<span class="h-sm grow">Personal API tokens</span><button class="btn sm" data-new>${icon('add', 'sm')} New token</button></div>
+        ${me.apiTokensPaused ? html`<div class="callout warning" style="margin:12px 16px 0">${icon('pause_circle')}<span>${me.apiTokensPaused}</span></div>` : ''}
         <div class="card-body flush">${me.apiTokens.length ? html`<table class="table"><thead><tr><th>Name</th><th>Prefix</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
           ${me.apiTokens.map((t) => html`<tr><td>${t.name}</td><td class="mono-sm">${t.prefix}…</td><td class="muted">${fmtAgo(t.createdAt)}</td><td class="muted">${t.lastUsedAt ? fmtAgo(t.lastUsedAt) : 'never'}</td><td class="actions"><button class="btn ghost sm" data-revoke="${t.id}">Revoke</button></td></tr>`)}</tbody></table>`
         : empty('key_off', 'No tokens', 'Create one for the TestForge MCP server (TESTFORGE_TOKEN), CI triggers or scripts. It acts with your role.')}</div></section></div>`);

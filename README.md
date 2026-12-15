@@ -238,6 +238,11 @@ Set `TF_PUBLIC_URL` to the exact address people open in their browser, or the pr
   - An identity is linked to a TestForge account the first time it is used: by its email if an account has it, otherwise a new account is created (if *Create accounts on first sign-in* is on).
   - Later sign-ins match by the provider's subject id, so a changed email still finds the same account.
   - Disabled accounts cannot sign in. Accounts created by SSO have no usable password.
+- **When someone leaves:** TestForge cannot see the provider's directory, so it asks the provider again regularly.
+  - A sign-in through a provider lasts **12 hours** by default (*Sign-in lasts*, 1–168 h). Password sessions still last up to 7 days.
+  - Personal API tokens of people who must use SSO **pause after 30 days** without an SSO sign-in (*Pause API tokens after*, 0 = never). The person sees why on *My account*; one SSO sign-in resumes them.
+  - This covers people without a password, and everyone except admins when password sign-in is limited to admins. People who may still sign in with a password keep their tokens, because the password is their proof.
+  - To lock someone out at once, disable them in **Team & access**: this ends their sessions and stops their tokens.
 - **Roles:**
   - Rules are written one per line: `claim=value -> role`, e.g. `groups=qa-* -> runner` or `roles=TestForge.Admin -> admin`. `*` matches anything and the highest matching role wins.
   - Without a match, the account gets **Role when no rule matches**; *Not allowed in* refuses the sign-in.

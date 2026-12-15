@@ -31,7 +31,7 @@ export interface UserRecord {
   /** Created by single sign-on: has no password of its own (a random one is stored). */
   passwordless?: boolean;
 }
-export type PublicUser = Omit<UserRecord, 'pwd' | 'pwdVersion' | 'apiTokens'> & { apiTokens: Omit<ApiTokenRecord, 'hash'>[] };
+export type PublicUser = Omit<UserRecord, 'pwd' | 'pwdVersion' | 'apiTokens'> & { apiTokens: Omit<ApiTokenRecord, 'hash'>[]; apiTokensPaused?: string };
 
 export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -71,9 +71,14 @@ export function normaliseRole(r: unknown): Role {
 export const userFingerprint = (u: Pick<UserRecord, 'id' | 'pwdVersion'>) => sha256(`testforge-user:${u.id}:${u.pwdVersion}`);
 const DUMMY_HASH = hashPassword(crypto.randomBytes(12).toString('hex'));
 
+/** Set by the single-sign-on service: why a user's API tokens are paused, or null. */
+let apiTokenGate: (u: UserRecord) => string | null = () => null;
+export function setApiTokenGate(fn: (u: UserRecord) => string | null) { apiTokenGate = fn; }
+
 export const publicUser = (u: UserRecord): PublicUser => {
   const { pwd: _p, pwdVersion: _v, apiTokens, ...rest } = u;
-  return { ...rest, apiTokens: apiTokens.map(({ hash: _h, ...t }) => t) };
+  const paused = apiTokens.length ? apiTokenGate(u) : null;
+  return { ...rest, apiTokens: apiTokens.map(({ hash: _h, ...t }) => t), ...(paused ? { apiTokensPaused: paused } : {}) };
 };
 
 class Users {
@@ -234,7 +239,7 @@ class Users {
     const h = sha256(raw);
     const id = this.tokenIndex.get(h);
     const u = id ? this.get(id) : undefined;
-    if (!u || u.disabled) return null;
+    if (!u || u.disabled || apiTokenGate(u)) return null;
     const t = u.apiTokens.find((x) => x.hash === h)!;
     if (!t.lastUsedAt || Date.now() - Date.parse(t.lastUsedAt) > 3_600_000) this.store.update(() => { t.lastUsedAt = new Date().toISOString(); });
     return { id: u.id, name: u.name, role: u.role };

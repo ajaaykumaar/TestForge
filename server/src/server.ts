@@ -34,7 +34,7 @@ import { releasesApi } from './api/releases';
 import { buildOpenApi, postmanFrom } from './lib/openapi';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
-import { sso, SsoError } from './services/sso';
+import { sso, SsoError, ssoSessionMs } from './services/sso';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
 import { syncDigests } from './services/chat';
@@ -128,9 +128,9 @@ app.post('/api/auth/setup', express.json({ limit: '4kb' }), (req, res) => {
     return res.json({ ok: true, user: u });
   } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
 });
-function setSessionCookie(req: express.Request, res: express.Response, sid: string) {
+function setSessionCookie(req: express.Request, res: express.Response, sid: string, maxAgeMs = SESSION_TTL_MS) {
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`);
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure}`);
 }
 
 // Login brute-force guard: 10 failed attempts per IP per 10 minutes.
@@ -193,7 +193,9 @@ app.get('/api/auth/sso/:id/callback', async (req, res) => {
     const r = await sso.finish(id, url, parseCookies(req.headers.cookie)[SSO_COOKIE]);
     const entry = { name: r.user.name, role: r.user.role, id: r.user.id, fp: userFingerprint(r.user) };
     policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
-    setSessionCookie(req, res, policy.sessions.create(entry));
+    // Shorter than a password session: the provider is asked again after sessionHours (someone who left is out by then).
+    const ttl = ssoSessionMs(id);
+    setSessionCookie(req, res, policy.sessions.create(entry, ttl), ttl);
     res.append('Set-Cookie', `${SSO_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/sso; Max-Age=0`);
     audit({ actor: r.user.name, role: r.user.role, method: 'GET', path: `/api/auth/sso/${id}`, status: 200, ip, detail: r.created ? 'account created by single sign-on' : 'single sign-on' });
     ssoLanding(res, r.next);
