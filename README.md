@@ -35,6 +35,15 @@ I am a QA engineer with **13 years of experience in manual and automation testin
 - **Selenium:** at Capgemini I worked on client projects that used Selenium frameworks the QA Center of Excellence (CoE) team had already built.
 - **Other tools:** TestForge can export a suite as a Selenium, Cypress or WebdriverIO project, and CI checks that those exports compile. My own framework-building experience is in Playwright.
 
+## Walkthrough videos
+
+Two end-to-end recordings of the app with sample data, with captions explaining each step. Click an image to open its video (WebM: plays in Chrome, Edge, Firefox and VLC).
+
+| Admin (1 min 26 s) | QA engineer (2 min 1 s) |
+|---|---|
+| [![Admin walkthrough](docs/videos/admin-walkthrough.png)](docs/videos/admin-walkthrough.webm) | [![QA engineer walkthrough](docs/videos/qa-engineer-walkthrough.png)](docs/videos/qa-engineer-walkthrough.webm) |
+| Adds a QA engineer and gives them access to a project, assigns a story with a due date, sets up single sign-on, runs the connection checks and reviews the audit log. Then goes through project settings, integrations, releases and reports. | Signs in as the engineer the admin just added and finds the assigned story under My tasks. Turns a PRD into a test plan with draft test cases, then runs the validator and a Playwright test run against the demo app. Finishes with a manual run, a bug report, release progress and traceability. |
+
 ## Screenshots
 
 The screenshots below use sample data: a demo storefront tested by a small QA team.
