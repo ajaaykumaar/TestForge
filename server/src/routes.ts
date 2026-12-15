@@ -9,6 +9,7 @@ import { deviceLab } from './services/devices';
 import { appium } from './services/appium';
 import { notifications } from './services/notifications';
 import { mailer } from './services/mailer';
+import { sso } from './services/sso';
 import { configureTracker, fileBug, filedBugs, importStories, listEpics, listStories, listTrackers, TrackerError } from './services/trackers';
 import { configureChannel, digestStats, listChannels, sendDigest, testChannel } from './services/chat';
 import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
@@ -184,6 +185,15 @@ api.post('/notifications/email/test', h(async (req, res) => {
   if (!to) throw new Error('Add an email address to your account, or give one to send the test to');
   return mailer.send([to], '[TestForge] Test email', 'This is a test email from TestForge. Email notifications are working.', { force: true });
 }));
+
+// ── Single sign-on providers (admin) ────────────────────────────────
+api.get('/sso', h((req) => ({ providers: sso.list(), ...sso.settings(), redirectBase: config.publicUrl || `${req.protocol}://${req.headers.host}` })));
+api.post('/sso/providers', h((req, res) => { res.status(201); return sso.upsert(req.body ?? {}); }));
+api.put('/sso/providers/:id', h((req) => sso.upsert(req.body ?? {}, String(req.params.id))));
+api.delete('/sso/providers/:id', h((req) => { sso.remove(String(req.params.id)); return { ok: true }; }));
+api.post('/sso/providers/:id/test', h((req) => sso.test(String(req.params.id))));
+api.put('/sso/settings', h((req) => sso.setPasswordLogin(req.body?.passwordLogin)));
+api.delete('/users/:id/sso/:provider', h((req) => { users.unlinkSso(String(req.params.id), String(req.params.provider)); return { ok: true }; }));
 
 // ── Issue trackers (Jira, GitHub Issues) ────────────────────────────
 api.get('/trackers', h(() => listTrackers()));

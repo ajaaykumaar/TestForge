@@ -51,16 +51,29 @@ function authFrame(title, sub, body) {
   return { form, fail };
 }
 
-function loginScreen(auth) {
+const SSO_ICON = { google: 'account_circle', entra: 'domain', okta: 'shield_person', oidc: 'key' };
+
+async function loginScreen(auth) {
   const tokenMode = location.hash.includes('token');
-  const { form, fail } = authFrame('Sign in', tokenMode ? 'Use a service access token (CI / automation accounts).' : 'Sign in with the account your admin created for you.', tokenMode
+  const sso = await api('/auth/sso').catch(() => ({ providers: [], passwordLogin: 'all' }));
+  // A failed single sign-on comes back as /?sso_error=…: show it once, then tidy the address bar.
+  const ssoError = new URLSearchParams(location.search).get('sso_error');
+  if (ssoError) history.replaceState(null, '', location.pathname + location.hash);
+  const next = encodeURIComponent(location.hash && !location.hash.includes('token') ? `/${location.hash}` : '/#/dashboard');
+  const ssoButtons = sso.providers.length && !tokenMode ? html`<div class="col gap-sm">${sso.providers.map((p) => html`<a class="btn ${sso.passwordLogin === 'admins' ? 'primary' : ''}" style="justify-content:center" href="/api/auth/sso/${encodeURIComponent(p.id)}/start?next=${next}">${icon(SSO_ICON[p.kind] ?? 'key', 'sm')} Sign in with ${p.name}</a>`)}</div>` : '';
+  const passwordFields = html`<div class="field"><label for="un">Username or email</label><input id="un" class="input" name="username" autocomplete="username" required></div>
+      <div class="field"><label for="pw">Password</label><input id="pw" class="input" type="password" name="password" autocomplete="current-password" required></div>
+      <button class="btn ${sso.providers.length && sso.passwordLogin === 'admins' ? '' : 'primary'}" type="submit">Sign in</button>`;
+  const { form, fail } = authFrame('Sign in', tokenMode ? 'Use a service access token (CI / automation accounts).' : sso.providers.length ? 'Use your organization account, or the username and password your admin gave you.' : 'Sign in with the account your admin created for you.', tokenMode
     ? html`<div class="field"><label for="tk">Access token</label><input id="tk" class="input mono" type="password" name="token" autocomplete="off" required></div>
       <button class="btn primary" type="submit">Sign in</button><a class="body-sm" href="#/">Use username and password</a>`
-    : html`<div class="field"><label for="un">Username or email</label><input id="un" class="input" name="username" autocomplete="username" required></div>
-      <div class="field"><label for="pw">Password</label><input id="pw" class="input" type="password" name="password" autocomplete="current-password" required></div>
-      <button class="btn primary" type="submit">Sign in</button>${auth.tokensEnabled ? html`<a class="body-sm" href="#/token">Use an access token instead</a>` : ''}`);
+    : html`${ssoButtons}${sso.providers.length ? (sso.passwordLogin === 'admins'
+        ? html`<details class="col gap-md"><summary class="body-sm muted" style="cursor:pointer">Admin sign-in with a password</summary><div class="col gap-md" style="margin-top:12px">${passwordFields}</div></details>`
+        : html`<div class="row gap-sm muted body-sm"><hr class="grow" style="border:0;border-top:1px solid var(--outline-variant)">or<hr class="grow" style="border:0;border-top:1px solid var(--outline-variant)"></div>${passwordFields}`) : passwordFields}
+      ${auth.tokensEnabled ? html`<a class="body-sm" href="#/token">Use an access token instead</a>` : ''}`);
+  if (ssoError) fail(ssoError);
   window.onhashchange = () => location.reload();
-  $('input', form).focus();
+  if (!sso.providers.length || tokenMode) $('input', form)?.focus();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try { await api('/auth/login', { method: 'POST', body: formValues(form) }); location.hash = '#/dashboard'; location.reload(); }

@@ -255,6 +255,7 @@ const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/audit(\/|$)/, 'admin'],
   [/^\/api\/users(\/|$)/, 'admin'],
   [/^\/api\/admin(\/|$)/, 'admin'],
+  [/^\/api\/sso(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
   // Project BDD assets + Test validator: QA engineers.
@@ -378,6 +379,7 @@ export function checkRequest(
   const isPublic = p === '/'
     || p.startsWith('/css/') || p.startsWith('/js/') || p.startsWith('/vendor/')
     || p === '/api/auth/login' || p === '/api/auth/logout' || p === '/api/auth/status' || p === '/api/auth/setup'
+    || (method === 'GET' && /^\/api\/auth\/sso(\/[a-z][a-z0-9-]{1,31}\/(start|callback))?$/.test(p))
     || p === '/api/health' || p === '/api/hooks/trigger';
   if (isPublic) return { ok: true, principal };
   if (!principal) return { ok: false, status: 401, error: 'Authentication required' };

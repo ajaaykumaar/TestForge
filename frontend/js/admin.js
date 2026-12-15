@@ -11,6 +11,7 @@ const NAV = [
   ['/projects', 'Projects', 'folder'],
   ['/team', 'Team & access', 'group'],
   ['/assignments', 'Assignments', 'assignment_ind'],
+  ['/sso', 'Single sign-on', 'key'],
   ['/audit', 'Audit log', 'policy'],
 ];
 let me = null;
@@ -39,6 +40,7 @@ function login() {
       <div class="field"><label for="un">Username or email</label><input id="un" class="input" name="username" autocomplete="username" required></div>
       <div class="field"><label for="pw">Password</label><input id="pw" class="input" type="password" name="password" autocomplete="current-password" required></div>
       <button class="btn primary" type="submit">Sign in</button>
+      <p class="muted body-sm" style="margin:0">Single sign-on: <a href="${location.protocol}//${location.hostname}:${workspacePort()}/">sign in on the workspace</a>, then reload this page.</p>
       <div class="callout error" data-err hidden>${icon('error')}<div class="grow" data-err-text></div></div></div></form></div></div>`);
   const form = $('form', root);
   form.addEventListener('submit', async (e) => {
@@ -256,5 +258,96 @@ async function auditPage(page) {
   $('[data-q]', page).addEventListener('input', debounce((e) => { q = e.target.value.toLowerCase(); draw(); }, 150));
 }
 
-const PAGES = { '/overview': overview, '/projects': projectsPage, '/team': teamPage, '/assignments': assignmentsPage, '/audit': auditPage };
+// ── Single sign-on ──────────────────────────────────────────────────
+const SSO_KINDS = [['google', 'Google'], ['entra', 'Microsoft Entra ID'], ['okta', 'Okta'], ['oidc', 'Other OpenID Connect provider']];
+const SSO_HELP = {
+  google: 'Google Cloud console › APIs & Services › Credentials › OAuth client ID (Web application). Google sends no groups: restrict by domain and set roles with rules on email.',
+  entra: 'Entra admin center › App registrations › New registration (single tenant), Web redirect URI below, a client secret, and the tenant id from Overview. For roles, add app roles or the groups claim (Token configuration) and map "roles" or "groups".',
+  okta: 'Okta admin › Applications › Create App Integration › OIDC, Web Application. For roles add a groups claim to the authorization server and the "groups" scope here.',
+  oidc: 'Any OpenID Connect provider with discovery (/.well-known/openid-configuration), e.g. Keycloak, Auth0, Authentik, PingFederate.',
+};
+async function ssoPage(page) {
+  const projects = (await api('/projects').catch(() => ({ projects: [] }))).projects;
+  let base = '';
+  const draw = async () => {
+    const d = await api('/sso');
+    base = d.redirectBase;
+    const redirect = (id) => `${d.redirectBase}/api/auth/sso/${id}/callback`;
+    render(page, html`${head('Single sign-on', 'Let people sign in with Google, Microsoft Entra ID, Okta or another OpenID Connect provider, with roles from their groups.', html`<button class="btn primary" data-add>${icon('add', 'sm')} Add provider</button>`)}
+      <div class="col gap-md scroll grow">
+      ${d.providers.length ? d.providers.map((p) => html`<section class="card"><div class="card-head">${icon('key', 'sm')}<div class="col grow" style="gap:0"><span class="h-sm">${p.name}</span><span class="muted body-sm">${SSO_KINDS.find((k) => k[0] === p.kind)[1]} · ${p.issuer}</span></div>
+          ${p.enabled ? badge('on', 'pass') : badge('off', 'muted')}
+          <button class="btn sm" data-test="${p.id}">${icon('network_check', 'sm')} Test</button><button class="btn sm" data-edit="${p.id}">${icon('edit', 'sm')} Edit</button><button class="btn ghost icon-only sm" data-del="${p.id}" aria-label="Delete ${p.name}">${icon('delete', 'sm')}</button></div>
+        <div class="card-body"><dl class="kv">
+          <dt>Redirect URI</dt><dd class="mono-sm">${redirect(p.id)}</dd>
+          <dt>Client</dt><dd class="mono-sm">${p.clientId}${p.hasSecret ? ' · secret stored' : ' · public client (PKCE)'}</dd>
+          <dt>Who can sign in</dt><dd>${p.allowedDomains.length ? `Verified emails at ${p.allowedDomains.join(', ')}` : 'Anyone the provider signs in'}${p.autoCreate ? '; accounts are created on first sign-in' : '; existing TestForge accounts only'}</dd>
+          <dt>Roles</dt><dd>${p.rules.length ? p.rules.map((r) => html`<span class="chip" style="margin-right:4px">${r.claim} = ${r.value} → ${ROLE[r.role]}</span>`) : ''} ${p.defaultRole === 'none' ? 'Nobody else' : `Otherwise ${ROLE[p.defaultRole]}`}${p.syncRole === 'always' ? ' · updated at every sign-in' : ' · set when the account is created'}</dd>
+        </dl></div></section>`) : html`<section class="card">${empty('key', 'No sign-on providers', 'Add one to let people use their organization account. Password sign-in keeps working.')}</section>`}
+      <section class="card"><div class="card-head">${icon('password', 'sm')}<span class="h-sm grow">Password sign-in</span></div><div class="card-body col gap-sm">
+        <label class="check"><input type="radio" name="pl" value="all" ${d.passwordLogin === 'all' ? 'checked' : ''}> Everyone can still sign in with a password</label>
+        <label class="check"><input type="radio" name="pl" value="admins" ${d.passwordLogin === 'admins' ? 'checked' : ''}> Only admins (a way in if the provider is down); everyone else uses single sign-on</label>
+        <p class="muted body-sm" style="margin:0">Service tokens (CI, MCP) are not affected. Redirect URIs use <code>TF_PUBLIC_URL</code> when it is set.</p></div></section></div>`);
+  };
+  const form = async (p) => {
+    const kind = p?.kind ?? 'google';
+    const fields = (k) => [
+      ...(p ? [] : [{ name: 'kind', label: 'Provider', type: 'select', value: k, options: SSO_KINDS }]),
+      { name: 'name', label: 'Button label', value: p?.name ?? SSO_KINDS.find((x) => x[0] === k)[1], hint: 'Shown as "Sign in with …"' },
+      ...(p ? [] : [{ name: 'id', label: 'Id', value: k, mono: true, hint: 'Part of the redirect URI; cannot change later' }]),
+      ...(k === 'entra' ? [{ name: 'tenant', label: 'Directory (tenant) id', value: p?.tenant, mono: true, required: true }] : []),
+      ...(k === 'okta' ? [{ name: 'domain', label: 'Okta domain', value: p?.domain, placeholder: 'acme.okta.com', required: true }, { name: 'authServer', label: 'Authorization server', value: p?.authServer ?? 'default', hint: 'Empty: the org server (no custom group claims)' }] : []),
+      ...(k === 'oidc' ? [{ name: 'issuer', label: 'Issuer URL', value: p?.issuer, placeholder: 'https://sso.acme.com/realms/acme', required: true }] : []),
+      { name: 'clientId', label: 'Client id', value: p?.clientId, mono: true, required: true },
+      { name: 'clientSecret', label: 'Client secret', type: 'password', placeholder: p?.hasSecret ? 'Stored; type to replace' : 'Encrypted at rest', hint: 'Leave empty for a public client (PKCE only)' },
+      { name: 'scopes', label: 'Scopes', value: (p?.scopes ?? ['openid', 'email', 'profile']).join(' '), mono: true },
+      { name: 'allowedDomains', label: 'Allowed email domains', value: (p?.allowedDomains ?? []).join(', '), placeholder: 'acme.com', hint: 'Empty: anyone the provider signs in' },
+      { name: 'defaultRole', label: 'Role when no rule matches', type: 'select', value: p?.defaultRole ?? 'viewer', options: [['viewer', 'Viewer'], ['runner', 'QA engineer'], ['admin', 'Admin'], ['none', 'Not allowed in']] },
+      { name: 'rules', label: 'Role rules', type: 'textarea', rows: 3, mono: true, full: true, value: (p?.rules ?? []).map((r) => `${r.claim}=${r.value} -> ${r.role}`).join('\n'), placeholder: 'groups=qa-leads -> admin\ngroups=qa-* -> runner\nemail=*@contractor.com -> viewer', hint: 'One per line: claim=value -> viewer | runner | admin. * matches anything; the highest matching role wins.' },
+      { name: 'defaultProjects', label: 'Projects for new accounts', value: (p?.defaultProjects ?? ['*']).join(', '), hint: `* = all, or ids: ${projects.map((x) => x.id).join(', ')}` },
+      { name: 'autoCreate', label: 'Create accounts on first sign-in', type: 'switch', value: p?.autoCreate ?? true },
+      { name: 'syncRole', label: 'Update the role at every sign-in', type: 'switch', value: p?.syncRole === 'always', hint: 'Off: rules only set the role of new accounts' },
+      ...(k === 'entra' ? [{ name: 'trustEmail', label: 'Trust the email Entra sends', type: 'switch', value: !!p?.trustEmail, hint: 'Entra does not mark emails verified. Only for single-tenant apps whose users cannot change their email.' }] : []),
+      { name: 'enabled', label: 'Show on the sign-in page', type: 'switch', value: p?.enabled ?? true },
+    ];
+    const toBody = (v) => ({
+      ...v, syncRole: v.syncRole ? 'always' : 'create',
+      rules: String(v.rules ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const m = /^([^=\s]+)\s*=\s*(.+?)\s*->\s*(viewer|runner|admin)$/i.exec(l);
+        if (!m) throw new Error(`Rule "${l}": write claim=value -> role`);
+        return { claim: m[1], value: m[2], role: m[3].toLowerCase() };
+      }),
+    });
+    const open = (k) => modal({
+      title: p ? `Edit ${p.name}` : 'Add sign-on provider', wide: true,
+      body: html`<div class="callout info">${icon('info')}<span class="body-sm">${SSO_HELP[k]} Redirect URI to register: <code>${base}/api/auth/sso/${p?.id ?? '<id>'}/callback</code>.</span></div>`,
+      fields: fields(k), submitLabel: p ? 'Save' : 'Add provider',
+      onMount: (f) => f.elements.kind?.addEventListener('change', (e) => { const k2 = e.target.value; f.querySelector('[data-x]').click(); open(k2).then(done); }),
+      onSubmit: (v) => (p ? api(`/sso/providers/${p.id}`, { method: 'PUT', body: toBody(v) }) : api('/sso/providers', { method: 'POST', body: toBody(v) })),
+    });
+    const done = (r) => { if (r) { toast(p ? 'Provider saved' : 'Provider added: register the redirect URI at the provider, then Test', 'ok'); draw(); } };
+    open(kind).then(done);
+  };
+  page.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-add],[data-edit],[data-test],[data-del]');
+    if (!t) return;
+    if (t.dataset.add !== undefined) return form();
+    const d = await api('/sso');
+    const p = d.providers.find((x) => x.id === (t.dataset.edit ?? t.dataset.test ?? t.dataset.del));
+    if (t.dataset.edit) return form(p);
+    if (t.dataset.test) return busy(t, async () => { const r = await api(`/sso/providers/${p.id}/test`, { method: 'POST' }); toast(html`Discovery OK: ${r.issuer}${r.pkce === false ? ' (no PKCE S256 advertised)' : ''}`, 'ok'); });
+    if (t.dataset.del && await confirmDialog(`Delete ${p.name}?`, 'People who only sign in with it lose access until an admin sets a password for them. Their accounts are kept.', { confirmLabel: 'Delete' })) {
+      await api(`/sso/providers/${p.id}`, { method: 'DELETE' }); draw();
+    }
+  });
+  page.addEventListener('change', async (e) => {
+    if (e.target.name !== 'pl') return;
+    try { await api('/sso/settings', { method: 'PUT', body: { passwordLogin: e.target.value } }); toast('Saved', 'ok'); }
+    catch (err) { toast(err.message, 'error'); }
+    draw();
+  });
+  await draw();
+}
+
+const PAGES = { '/overview': overview, '/projects': projectsPage, '/team': teamPage, '/assignments': assignmentsPage, '/audit': auditPage, '/sso': ssoPage };
 boot();

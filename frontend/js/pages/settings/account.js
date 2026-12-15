@@ -9,7 +9,8 @@ export default async function account(el) {
       <section class="card"><div class="card-head">${icon('person', 'sm')}<span class="h-sm">Profile</span></div><div class="card-body"><dl class="kv">
         <dt>Name</dt><dd>${me.name}</dd><dt>Username</dt><dd class="mono-sm">${me.username}</dd><dt>Email</dt><dd>${me.email || '—'}</dd>
         <dt>Role</dt><dd>${{ admin: 'Admin', runner: 'QA engineer', viewer: 'Viewer' }[me.role]}</dd><dt>Jira account</dt><dd class="mono-sm">${me.tracker?.jira || '—'}</dd><dt>GitHub login</dt><dd class="mono-sm">${me.tracker?.github || '—'}</dd>
-        <dt>Last sign-in</dt><dd>${fmtAgo(me.lastLoginAt)}</dd></dl><p class="muted body-sm">Your admin manages your role, projects and board identities.</p></div></section>
+        <dt>Last sign-in</dt><dd>${fmtAgo(me.lastLoginAt)}</dd>
+        <dt>Single sign-on</dt><dd>${me.sso?.length ? me.sso.map((l) => `${l.provider} (last ${fmtAgo(l.lastLoginAt)})`).join(', ') : '—'}${me.passwordless ? html`<div class="muted label-sm">Signs in with single sign-on only</div>` : ''}</dd></dl><p class="muted body-sm">Your admin manages your role, projects and board identities.</p></div></section>
       <section class="card"><div class="card-head">${icon('key', 'sm')}<span class="h-sm grow">Personal API tokens</span><button class="btn sm" data-new>${icon('add', 'sm')} New token</button></div>
         <div class="card-body flush">${me.apiTokens.length ? html`<table class="table"><thead><tr><th>Name</th><th>Prefix</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
           ${me.apiTokens.map((t) => html`<tr><td>${t.name}</td><td class="mono-sm">${t.prefix}…</td><td class="muted">${fmtAgo(t.createdAt)}</td><td class="muted">${t.lastUsedAt ? fmtAgo(t.lastUsedAt) : 'never'}</td><td class="actions"><button class="btn ghost sm" data-revoke="${t.id}">Revoke</button></td></tr>`)}</tbody></table>`

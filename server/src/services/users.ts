@@ -26,6 +26,10 @@ export interface UserRecord {
   createdBy: string;
   lastLoginAt?: string;
   apiTokens: ApiTokenRecord[];
+  /** Single sign-on identities (provider id + the provider's stable subject id). */
+  sso?: { provider: string; sub: string; linkedAt: string; lastLoginAt?: string }[];
+  /** Created by single sign-on: has no password of its own (a random one is stored). */
+  passwordless?: boolean;
 }
 export type PublicUser = Omit<UserRecord, 'pwd' | 'pwdVersion' | 'apiTokens'> & { apiTokens: Omit<ApiTokenRecord, 'hash'>[] };
 
@@ -153,6 +157,44 @@ class Users {
     if (after.role === 'admin' && !after.disabled) return;
     const others = this.store.get().users.filter((x) => x.id !== before.id && x.role === 'admin' && !x.disabled);
     if (!others.length) throw new Error('At least one enabled admin must remain.');
+  }
+
+  // ── Single sign-on ──────────────────────────────────────────────
+  bySso(provider: string, sub: string) {
+    return this.store.get().users.find((u) => u.sso?.some((x) => x.provider === provider && x.sub === sub));
+  }
+  byEmail(email: string) {
+    const e = email.trim().toLowerCase();
+    return e ? this.store.get().users.find((u) => u.email && u.email.toLowerCase() === e) : undefined;
+  }
+  /** Links an SSO identity to an account (one account per identity) and records the sign-in. */
+  ssoSignedIn(id: string, provider: string, sub: string) {
+    const now = new Date().toISOString();
+    this.store.update((d) => {
+      const u = d.users.find((x) => x.id === id);
+      if (!u) throw new Error('User not found');
+      if (d.users.some((x) => x.id !== id && x.sso?.some((l) => l.provider === provider && l.sub === sub))) throw new Error('This identity is linked to another account');
+      u.sso ??= [];
+      const l = u.sso.find((x) => x.provider === provider);
+      if (l && l.sub !== sub) throw new Error('This account is linked to a different identity at this provider');
+      if (l) l.lastLoginAt = now; else u.sso.push({ provider, sub, linkedAt: now, lastLoginAt: now });
+      u.lastLoginAt = now;
+    });
+    return this.get(id)!;
+  }
+  unlinkSso(id: string, provider: string) {
+    this.store.update((d) => { const u = d.users.find((x) => x.id === id); if (u?.sso) u.sso = u.sso.filter((l) => l.provider !== provider); });
+  }
+  /** Account for a first SSO sign-in: username from the email (made unique), random password. */
+  createFromSso(input: { name: string; email: string; role: Role; projects: string[]; provider: string; sub: string }, actor: string) {
+    const base = (input.email.split('@')[0] || input.name || 'user').toLowerCase().replace(/[^a-z0-9._-]+/g, '.').replace(/^[^a-z0-9]+/, '').slice(0, 28) || 'user';
+    const taken = new Set(this.store.get().users.map((u) => u.username));
+    let username = base.length >= 2 ? base : `${base}user`;
+    for (let i = 2; taken.has(username); i++) username = `${base.slice(0, 28)}${i}`;
+    const email = input.email && !this.byEmail(input.email) ? input.email : '';
+    const u = this.create({ username, name: input.name || username, email, role: input.role, projects: input.projects, password: crypto.randomBytes(24).toString('base64url') }, actor);
+    this.store.update((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.passwordless = true; });
+    return this.ssoSignedIn(u.id, input.provider, input.sub);
   }
 
   /** Login; constant-ish time for unknown users. */

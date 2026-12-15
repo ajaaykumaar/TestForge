@@ -213,7 +213,41 @@ Nobody is notified about their own action, and a notice about a project only rea
   - Give stories to QA engineers with a due date.
   - With "Also assign on the board", the Jira assignee or GitHub assignee is updated, and a comment is added.
   - Assigned stories show up in the person's **My tasks**.
+- **Single sign-on:** see *Single sign-on* below.
 - **Audit log:** filter by person, path or status.
+
+### Single sign-on
+
+People can sign in with **Google**, **Microsoft Entra ID**, **Okta** or any other **OpenID Connect** provider (Keycloak, Auth0, Authentik…). Add a provider under **Admin console › Single sign-on**, then register the redirect URI the page shows with the provider:
+
+```
+<TF_PUBLIC_URL>/api/auth/sso/<provider id>/callback
+```
+
+Set `TF_PUBLIC_URL` to the exact address people open in their browser, or the provider rejects the redirect. Without it, the address of the request is used.
+
+| Provider | What to enter |
+|---|---|
+| Google | OAuth client id and secret (Google Cloud › Credentials › *Web application*). Add your Workspace domain under **Allowed email domains** so only your organization can sign in; with one domain, Google's account chooser is limited to it, and the token's `hd` claim is checked. |
+| Microsoft Entra ID | **Directory (tenant) id**, a GUID: `common`/`organizations` are refused, so only your tenant can sign in. Entra does not mark emails as verified, so turn on *Trust the email Entra sends* (only for a single-tenant app whose users cannot change their own email); the `email` claim is used, or `preferred_username` without it. For group rules, emit the `groups` claim (it carries group object ids). |
+| Okta | Okta domain (`acme.okta.com`) and, for a custom authorization server, its id (`default`). For group rules, add a `groups` claim and the `groups` scope. |
+| Other OpenID Connect | The issuer URL (`https://…`; discovery at `/.well-known/openid-configuration`). |
+
+- **Who can sign in:** a verified email is required (`email_verified`; for Entra, *Trust the email Entra sends*), and it must be in **Allowed email domains** when that is set.
+- **Accounts:**
+  - An identity is linked to a TestForge account the first time it is used: by its email if an account has it, otherwise a new account is created (if *Create accounts on first sign-in* is on).
+  - Later sign-ins match by the provider's subject id, so a changed email still finds the same account.
+  - Disabled accounts cannot sign in. Accounts created by SSO have no usable password.
+- **Roles:**
+  - Rules are written one per line: `claim=value -> role`, e.g. `groups=qa-* -> runner` or `roles=TestForge.Admin -> admin`. `*` matches anything and the highest matching role wins.
+  - Without a match, the account gets **Role when no rule matches**; *Not allowed in* refuses the sign-in.
+  - With *Update the role at every sign-in*, the role follows the provider; otherwise it is set when the account is created and admins change it in **Team & access**.
+- **Password sign-in:** choose *Only admins* to make everyone else use SSO, and keep the admin password as a way in if the provider is down. Service tokens (CI, MCP) are not affected.
+- **Security:**
+  - The flow uses the authorization code with PKCE (S256), `state` and `nonce`.
+  - The ID token's signature is checked against the provider's keys, along with its issuer, audience and expiry.
+  - The sign-in must finish in the browser that started it, within 10 minutes.
+  - Client secrets are stored encrypted.
 
 ## Integrations
 
@@ -314,7 +348,7 @@ TestForge keeps its records (users, projects, test cases, defects, releases, set
 | `TF_SECRET_KEY` | Encryption key for secrets and environment credentials. **Required in production.** |
 | `TF_API_TOKEN`, `TF_RUNNER_TOKEN`, `TF_VIEWER_TOKEN`, `TF_ACCESS_TOKENS` | Service tokens. `TF_API_TOKEN` also claims the first admin remotely. |
 | `TF_AUTH=off` | Single-user local mode with no accounts (development only). |
-| `TF_PUBLIC_URL` | Public address, used in links in emails, chat, Slack and tracker comments. |
+| `TF_PUBLIC_URL` | Public address, used in links in emails, chat, Slack and tracker comments, and in single sign-on redirect URIs (must match the browser address). |
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
 | `TF_DATABASE_URL` | `postgres://…` keeps records in PostgreSQL instead of JSON files (see *Storage*). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |

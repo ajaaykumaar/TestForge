@@ -34,6 +34,7 @@ import { releasesApi } from './api/releases';
 import { buildOpenApi, postmanFrom } from './lib/openapi';
 import { migrateSeedFeatures } from './services/testcases';
 import { users, userFingerprint } from './services/users';
+import { sso, SsoError } from './services/sso';
 import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
 import { syncDigests } from './services/chat';
@@ -149,6 +150,10 @@ app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
     return res.status(401).json({ error: viaPassword ? 'Wrong username or password, or the account is disabled.' : 'Invalid access token' });
   }
   failures.delete(ip);
+  if (viaPassword && !sso.passwordAllowed(entry.role)) {
+    audit({ actor: entry.name, role: entry.role, method: 'POST', path: '/api/auth/login', status: 403, ip, detail: 'password sign-in limited to admins' });
+    return res.status(403).json({ error: 'Sign in with your organization account (single sign-on).' });
+  }
   const principal: Principal = { name: entry.name, role: entry.role, ...(entry.id ? { id: entry.id } : {}) };
   // Signing in again replaces this browser's previous session rather than leaving it valid.
   policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
@@ -156,6 +161,49 @@ app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
   audit({ actor: principal.name, role: principal.role, method: 'POST', path: '/api/auth/login', status: 200, ip });
   return res.json({ ok: true, user: principal });
 });
+// ── Single sign-on (OpenID Connect) ──
+const SSO_COOKIE = 'tf_sso';
+const ssoRedirectUri = (req: express.Request, id: string) => `${config.publicUrl || `${req.protocol}://${req.headers.host}`}/api/auth/sso/${id}/callback`;
+/** A tiny page that moves the browser on: a same-site navigation, so the SameSite=Strict session cookie is sent. */
+const ssoLanding = (res: express.Response, to: string) => res
+  .set({ 'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+  .type('html').send(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${to.replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c]!)}"><title>Signing in…</title><p>Signing in…</p>`);
+const ssoFail = (res: express.Response, msg: string) => ssoLanding(res, `/?sso_error=${encodeURIComponent(msg.slice(0, 200))}`);
+app.get('/api/auth/sso', (_req, res) => res.json(sso.publicList()));
+app.get('/api/auth/sso/:id/start', async (req, res) => {
+  try {
+    const { url, state } = await sso.start(String(req.params.id), ssoRedirectUri(req, String(req.params.id)), req.query.next);
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    // Lax: the provider sends the browser back with a cross-site redirect, which Strict cookies do not survive.
+    res.setHeader('Set-Cookie', `${SSO_COOKIE}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth/sso; Max-Age=600${secure}`);
+    res.set('Cache-Control', 'no-store').redirect(302, url);
+  } catch (e) {
+    console.warn(`[sso] ${req.params.id}: ${(e as Error).message}`);
+    ssoFail(res, e instanceof SsoError || /not found/.test((e as Error).message) ? (e as Error).message : 'The sign-on provider is not reachable right now. Try again, or ask an admin to check its settings.');
+  }
+});
+app.get('/api/auth/sso/:id/callback', async (req, res) => {
+  const id = String(req.params.id);
+  const ip = req.socket.remoteAddress;
+  res.setHeader('Set-Cookie', `${SSO_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/sso; Max-Age=0`);
+  try {
+    const url = new URL(ssoRedirectUri(req, id));
+    url.search = new URL(req.originalUrl, 'http://x').search;
+    const r = await sso.finish(id, url, parseCookies(req.headers.cookie)[SSO_COOKIE]);
+    const entry = { name: r.user.name, role: r.user.role, id: r.user.id, fp: userFingerprint(r.user) };
+    policy.sessions.revoke(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
+    setSessionCookie(req, res, policy.sessions.create(entry));
+    res.append('Set-Cookie', `${SSO_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/sso; Max-Age=0`);
+    audit({ actor: r.user.name, role: r.user.role, method: 'GET', path: `/api/auth/sso/${id}`, status: 200, ip, detail: r.created ? 'account created by single sign-on' : 'single sign-on' });
+    ssoLanding(res, r.next);
+  } catch (e) {
+    const msg = (e as Error).message;
+    audit({ actor: 'anonymous', role: '-', method: 'GET', path: `/api/auth/sso/${id}`, status: 401, ip, detail: msg.slice(0, 200) });
+    ssoFail(res, e instanceof SsoError || /not found/.test(msg) ? msg : 'Sign-in failed. Try again.');
+    if (!(e instanceof SsoError)) console.warn(`[sso] ${id}: ${msg}`);
+  }
+});
+
 app.post('/api/auth/logout', (req, res) => {
   // Delete the session server-side: a copied cookie must not keep working after sign-out.
   const p = res.locals.principal as Principal | null;
