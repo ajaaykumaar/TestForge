@@ -35,6 +35,19 @@ I am a QA engineer with **13 years of experience in manual and automation testin
 - **Selenium:** at Capgemini I worked on client projects that used Selenium frameworks the QA Center of Excellence (CoE) team had already built.
 - **Other tools:** TestForge can export a suite as a Selenium, Cypress or WebdriverIO project, and CI checks that those exports compile. My own framework-building experience is in Playwright.
 
+## Screenshots
+
+The screenshots below use sample data: a demo storefront tested by a small QA team.
+
+| | |
+|---|---|
+| **Dashboard:** pass rate, failures, recent runs and team workload for a project.<br>![Dashboard](docs/screenshots/dashboard.png) | **Test plan from a PRD:** requirements extracted, gaps raised for the BA / PO, and draft test cases generated. The plan downloads as Excel or Markdown.<br>![Test plan generated from a PRD](docs/screenshots/test-plan-from-prd.png) |
+| **Test case:** manual steps and the Gherkin scenario side by side, checked by the validator, with the last automated and manual results.<br>![Test case editor](docs/screenshots/test-case-editor.png) | **Validator:** every scenario is checked for syntax, structure and step bindings before it can run or reach a pull request.<br>![Validator](docs/screenshots/validator.png) |
+| **Automated run:** Playwright + Cucumber results per test, with each step and its timing.<br>![Run detail](docs/screenshots/run-detail.png) | **Manual execution:** pass, fail or block each step, add notes and link a defect.<br>![Manual execution](docs/screenshots/manual-execution.png) |
+| **Release sign-off:** test cycle progress against exit criteria, sign-off with a waiver and its evidence.<br>![Release sign-off](docs/screenshots/release-sign-off.png) | **Traceability:** each story linked to its test cases, their automated and manual results, and open defects.<br>![Traceability](docs/screenshots/traceability.png) |
+| **Reports & coverage:** results per day, coverage by type of testing, top failing cases and defects by severity.<br>![Reports](docs/screenshots/reports.png) | **Admin console:** projects, people, runs and pass rate across the team.<br>![Admin overview](docs/screenshots/admin-overview.png) |
+| **Team & access:** roles, project access, assigned stories and activity per person.<br>![Team and access](docs/screenshots/admin-team.png) | |
+
 ## Quick start
 
 ```bash

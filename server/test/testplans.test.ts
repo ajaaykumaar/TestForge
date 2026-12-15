@@ -139,6 +139,11 @@ test('review: ambiguous NFR, missing story AC, duplicate ids, nothing found', ()
   assert.notEqual(dup.requirements[0].id, dup.requirements[1].id);
   const story = reviewRequirements(extractRequirements('As a guest, I want to book a room so that I have a place to stay.').requirements);
   assert.ok(story.some((f) => /no acceptance criteria/.test(f.issue)));
+  // A requirement the author marked functional stays functional, even with usability wording ("error message").
+  const marked = extractRequirements('## Functional requirements\n- FR-1.3 The system shall show an error message for invalid credentials.\n## Non-functional requirements\n- NFR-1 The error message should be user-friendly.').requirements;
+  assert.equal(marked.find((r) => r.id === 'FR-1.3')!.kind, 'functional');
+  assert.equal(marked.find((r) => r.id === 'NFR-1')!.kind, 'non-functional');
+  assert.ok(!reviewRequirements(marked).some((f) => f.requirementId === 'FR-1.3' && /without a measurable target/.test(f.issue)));
   const none = analyse('Our company was founded in 1999. We like coffee and long walks in the park on sunny days.');
   assert.equal(none.stats.requirements, 0);
   assert.ok(none.findings.some((f) => /No requirements could be identified/.test(f.issue)));

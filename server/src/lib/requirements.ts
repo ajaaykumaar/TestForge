@@ -323,8 +323,10 @@ export function extractRequirements(text: string) {
       text: t, section, kind: 'functional', categories: cats, priority: priorityOf(t, cats), acceptance: [],
       constraints: extractConstraints(t), line: n, source: 'document', ...extra,
     };
+    // An FR id or a "Functional requirements" section is the author's own classification: keep it functional.
+    const declaredFunctional = /^(?:FR|FUNC|F)[-_. ]?\d/i.test(id ?? '') || (/\bfunctional\b/i.test(section) && !/non[- ]functional/i.test(section));
     if (story) { r.kind = 'user-story'; r.story = { role: story[1].trim(), want: story[2].trim(), benefit: story[3]?.trim() }; }
-    else if (cats.some((c) => NFR_CATS.has(c)) && !ACTION_RE.test(t)) r.kind = 'non-functional';
+    else if (!declaredFunctional && cats.some((c) => NFR_CATS.has(c)) && !ACTION_RE.test(t)) r.kind = 'non-functional';
     else if (/\bnfr|non[- ]functional/i.test(`${id ?? ''} ${section}`)) r.kind = 'non-functional';
     else if (/\b(business rule|policy)\b/i.test(section) || /^BR/i.test(id ?? '') || (cats.includes('payment') && /\b(calculat|discount|tax|fee|rate|eligib|threshold|limit)\w*/i.test(t))) r.kind = 'business-rule';
     reqs.push(r);
