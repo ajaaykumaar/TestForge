@@ -9,7 +9,8 @@
     "validate:generated": "tsx src/cli/validate-generated.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "tsx --test test/*.test.ts",
-    "db": "tsx src/cli/db.ts"
+    "db": "tsx src/cli/db.ts",
+    "exports:build": "tsx src/cli/build-exports.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

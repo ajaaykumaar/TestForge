@@ -1,5 +1,5 @@
 // Notifications: what each user hears about (in the bell and by email), and, for admins, the SMTP server.
-import { $, api, html, icon, render, on, busy, formValues, toast, modal } from '../../lib.js';
+import { $, api, html, icon, render, on, busy, formValues, toast, modal, checkResult } from '../../lib.js';
 import { can } from '../../state.js';
 
 export default async function notifications(el) {
@@ -33,8 +33,9 @@ export default async function notifications(el) {
             <div class="field" style="grid-column:1/-1"><label>From</label><input class="input" name="from" value="${s.from ?? ''}" placeholder="TestForge &lt;qa@example.com&gt;"></div>
             <div class="field" style="grid-column:1/-1"><label>Password</label><input class="input" name="password" type="password" autocomplete="new-password" placeholder="${hasPw ? 'Stored (secret SMTP_PASSWORD); type to replace' : 'Stored encrypted as the secret SMTP_PASSWORD'}"></div>
           </div>
-          <div class="row gap-sm"><button class="btn primary" type="submit">${icon('save', 'sm')} Save</button><button class="btn" type="button" data-test-mail>${icon('send', 'sm')} Send test email</button><span class="grow"></span>
+          <div class="row gap-sm"><button class="btn primary" type="submit">${icon('save', 'sm')} Save</button><button class="btn" type="button" data-check-mail title="Connects and signs in to the saved server without sending anything">${icon('network_check', 'sm')} Test connection</button><button class="btn" type="button" data-test-mail>${icon('send', 'sm')} Send test email</button><span class="grow"></span>
             ${email.last ? html`<span class="muted body-sm" title="${email.last.error ?? ''}">Last email ${email.last.ok ? 'sent' : html`<b class="err">failed</b>`}</span>` : ''}</div>
+          <div data-check-slot></div>
           <p class="muted body-sm" style="margin:0">Links in emails use <code>TF_PUBLIC_URL</code>. Each recipient gets their own message.</p>
         </form></section>` : ''}
     </div>`);
@@ -54,6 +55,10 @@ export default async function notifications(el) {
       [{ kinds, prefs, email }, me, integrations, secrets] = await load();
       draw();
     }, 'Email settings saved');
+  });
+  on(el, 'click', '[data-check-mail]', async (_e, b) => {
+    const r = await busy(b, () => api('/selftest/email', { method: 'POST' }));
+    if (r) render($('[data-check-slot]', el), checkResult(r));
   });
   on(el, 'click', '[data-test-mail]', async () => {
     await modal({

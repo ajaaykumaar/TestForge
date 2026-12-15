@@ -1,6 +1,6 @@
 // TestForge Admin console (its own port): people and access, every project's health, what each QA is
 // working on, story assignments (written back to Jira / GitHub) and the audit trail. Admins only.
-import { $, $$, api, html, icon, render, raw, toast, busy, empty, loading, badge, fmtAgo, fmtDate, fmtPct, initials, modal, drawer, confirmDialog, onUnauthorized, debounce } from './lib.js';
+import { $, $$, api, html, icon, render, raw, toast, busy, empty, loading, badge, fmtAgo, fmtDate, fmtPct, initials, modal, drawer, confirmDialog, onUnauthorized, debounce, checkResult, checkBadge } from './lib.js';
 import { stackedColumns, wireTooltips } from './charts.js';
 
 const root = document.getElementById('app');
@@ -12,6 +12,7 @@ const NAV = [
   ['/team', 'Team & access', 'group'],
   ['/assignments', 'Assignments', 'assignment_ind'],
   ['/sso', 'Single sign-on', 'key'],
+  ['/checks', 'Connection checks', 'network_check'],
   ['/audit', 'Audit log', 'policy'],
 ];
 let me = null;
@@ -349,5 +350,41 @@ async function ssoPage(page) {
   await draw();
 }
 
-const PAGES = { '/overview': overview, '/projects': projectsPage, '/team': teamPage, '/assignments': assignmentsPage, '/audit': auditPage, '/sso': ssoPage };
+// Connection checks: every integration's read-only sign-in check in one place. Checks that send a message or make a
+// paid AI request run only from their own button.
+async function checksPage(page) {
+  let list = await api('/selftest');
+  const draw = () => {
+    const groups = [...new Set(list.map((c) => c.group))];
+    const failing = list.filter((c) => c.configured && c.last?.level === 'fail').length;
+    render(page, html`${head('Connection checks', 'Sign in to each integration and read what TestForge needs, without changing anything. Scheduled runs tell admins when a check starts failing.', html`<button class="btn primary" data-run-all>${icon('play_arrow', 'sm')} Run all checks</button>`)}
+      <div class="col gap-md scroll grow">
+      ${failing ? html`<div class="callout error" style="flex-shrink:0">${icon('error')}<span>${failing} check${failing > 1 ? 's' : ''} failed the last time ${failing > 1 ? 'they' : 'it'} ran.</span></div>` : ''}
+      ${groups.map((g) => html`<section class="card" style="flex-shrink:0"><div class="card-head"><span class="h-sm grow">${g}</span></div><div class="card-body col gap-md">
+        ${list.filter((c) => c.group === g).map((c) => html`<div class="col gap-sm" data-row="${c.id}" style="flex-shrink:0;border-bottom:1px solid var(--outline-variant);padding-bottom:12px">
+          <div class="row gap-sm"><span class="grow col" style="gap:0"><span class="label-lg">${c.name}</span>
+            <span class="muted body-sm">${!c.configured ? 'Not set up' : c.sends ? 'Sends a test message or makes a request: only runs from its button' : 'Read-only'}</span></span>
+            ${c.last ? checkBadge(c.last.level) : badge(c.configured ? 'not checked' : 'off', 'muted')}
+            <button class="btn sm" data-run="${c.id}">${icon(c.sends ? 'send' : 'network_check', 'sm')} ${c.sends ? 'Send test' : 'Check'}</button></div>
+          ${c.last ? checkResult(c.last) : ''}</div>`)}
+      </div></section>`)}</div>`);
+  };
+  draw();
+  page.onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.run) {
+      const c = list.find((x) => x.id === b.dataset.run);
+      if (c.sends && !(await confirmDialog(`Test ${c.name}?`, c.group === 'AI' ? 'This sends one short request to the provider (a few tokens).' : 'This posts a test message to the channel.', { confirmLabel: 'Send test', danger: false }))) return;
+      const r = await busy(b, () => api(`/selftest/${c.id}`, { method: 'POST' }));
+      if (r) { c.last = r; draw(); }
+    }
+    if ('runAll' in b.dataset) {
+      const r = await busy(b, () => api('/selftest', { method: 'POST' }));
+      if (r) { list = await api('/selftest'); draw(); toast(r.level === 'ok' ? `All ${r.results.length} checks passed` : r.level === 'warn' ? 'Checks passed with warnings' : 'Some checks failed', r.level === 'fail' ? 'error' : r.level === 'warn' ? 'warning' : 'success'); }
+    }
+  };
+}
+
+const PAGES = { '/checks': checksPage, '/overview': overview, '/projects': projectsPage, '/team': teamPage, '/assignments': assignmentsPage, '/audit': auditPage, '/sso': ssoPage };
 boot();

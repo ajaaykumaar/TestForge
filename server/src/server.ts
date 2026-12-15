@@ -39,6 +39,7 @@ import { BASELINES_DIR } from './services/runs';
 import { reschedule } from './services/scheduler';
 import { syncDigests } from './services/chat';
 import { deviceLab, startDeviceWatch } from './services/devices';
+import { startSelftestSchedule } from './services/selftest';
 import { runs, runProject } from './services/runs';
 import './services/notify-events';
 
@@ -298,6 +299,7 @@ try { migrateSeedFeatures(); } catch (e) { console.warn('[testcases] seed migrat
 syncDigests();
 runs.setDeviceResolver((req, id, label) => deviceLab.resolveForRun(req, id, label));
 startDeviceWatch();
+startSelftestSchedule();
 
 adminServer?.listen(config.adminPort, config.host, () => {
   const shown = ['127.0.0.1', '::1'].includes(config.host) ? 'localhost' : config.host;

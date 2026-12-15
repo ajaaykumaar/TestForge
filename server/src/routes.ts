@@ -10,6 +10,7 @@ import { appium } from './services/appium';
 import { notifications } from './services/notifications';
 import { mailer } from './services/mailer';
 import { sso } from './services/sso';
+import { selftest } from './services/selftest';
 import { configureTracker, fileBug, filedBugs, importStories, listEpics, listStories, listTrackers, TrackerError } from './services/trackers';
 import { configureChannel, digestStats, listChannels, sendDigest, testChannel } from './services/chat';
 import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
@@ -401,6 +402,10 @@ api.delete('/secrets/:key', h((req) => { secrets.remove(String(req.params.key));
 // ── Integrations, quarantine, stats ──────────────────────────────────
 api.get('/integrations', h(() => integrations.list()));
 api.patch('/integrations/:id', h((req) => { const out = integrations.update(String(req.params.id), req.body ?? {}); reschedule(); return out; }));
+// Connection checks (admin): read-only sign-in and access checks per integration; 'sends' checks only on demand.
+api.get('/selftest', h(() => selftest.list()));
+api.post('/selftest', h((_req, res) => selftest.runAll(actor(res))));
+api.post('/selftest/:id', h((req, res) => selftest.run(String(req.params.id), actor(res))));
 api.post('/integrations/slack-pr/test', h(async () => sendTestNotification(config.publicUrl)));
 api.get('/quarantine', h(() => quarantine.list()));
 api.post('/quarantine', h((req) => { quarantine.add(req.body?.tests ?? []); return quarantine.list(); }));

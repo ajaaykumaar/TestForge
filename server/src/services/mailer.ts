@@ -6,6 +6,7 @@
  */
 import nodemailer, { type Transporter } from 'nodemailer';
 import { integrations, secrets } from './settings';
+import { runStep, type CheckStep } from '../lib/checks';
 
 export type MailSecurity = 'tls' | 'starttls' | 'none';
 export interface MailSettings { host: string; port: number; security: MailSecurity; username: string; from: string }
@@ -48,5 +49,20 @@ export const mailer = {
     const t = transport(s);
     const info = await t.sendMail({ from: s.from, to: rcpt, subject: subject.replace(/[\r\n]+/g, ' ').slice(0, 200), text });
     return { messageId: info.messageId, accepted: (info.accepted ?? []).map(String) };
+  },
+  /** Connects and signs in to the SMTP server without sending anything (Test connection). */
+  async check(): Promise<CheckStep[]> {
+    const s = mailSettings();
+    const missing = [!s.host ? 'SMTP host missing' : '', !s.from ? 'From address missing' : !EMAIL_RE.test(s.from.replace(/^.*<([^>]+)>\s*$/, '$1')) ? 'From is not an email address' : '',
+      s.username && !secrets.value('SMTP_PASSWORD') ? 'secret SMTP_PASSWORD missing' : ''].filter(Boolean);
+    if (missing.length) return [{ label: 'Settings', level: 'fail', detail: missing.join('; ') }];
+    const steps: CheckStep[] = [];
+    await runStep(steps, `Connect to ${s.host}:${s.port}`, async () => {
+      await transport(s).verify();
+      return { detail: `${s.security === 'tls' ? 'TLS' : s.security === 'starttls' ? 'STARTTLS' : 'plain SMTP'}${s.username ? `, signed in as ${s.username}` : ''}` };
+    });
+    if (s.security === 'none') steps.push({ label: 'Encryption', level: 'warn', detail: 'Plain SMTP: only for a relay on this host or network' });
+    if (!s.enabled) steps.push({ label: 'Email', level: 'warn', detail: 'Turned off: nothing is sent until it is turned on' });
+    return steps;
   },
 };

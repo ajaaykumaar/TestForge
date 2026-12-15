@@ -273,6 +273,24 @@ Endpoints are restricted to the providers' hosts:
 
 Imports page through every result: up to 2,000 issues per board.
 
+### Connection checks
+
+**Test connection** (on the Jira, GitHub Issues, GitHub repository and BrowserStack cards, and next to the email settings) signs in with the saved settings and reads what TestForge needs. It shows each step as passed, warning or failed, with the reason. It never creates or changes anything.
+
+| Integration | What is checked |
+|---|---|
+| Jira | sign-in (shows the account), the project, the story and bug issue types, permissions (browse, create, comment, transition, assign), the sprint and acceptance-criteria fields |
+| GitHub Issues | the repository (issues on, write access) and the epic and story labels |
+| GitHub repository | push access, the base branch (and whether it is protected), the projects folder |
+| Email (SMTP) | connects and signs in (TLS / STARTTLS / plain) without sending |
+| BrowserStack | the App Automate plan and parallel sessions in use |
+| Single sign-on | the provider's discovery document and PKCE support |
+| Server | storage (JSON files or PostgreSQL, with write errors) and the k6, Java, JMeter and ZAP installs |
+
+**Admin console › Connection checks** lists every check, with **Run all checks** for the read-only ones. Chat webhooks, Slack and AI providers only have a **Send test** button that asks first, because testing them posts a message or makes a request.
+
+The read-only checks also run every `TF_SELFTEST_HOURS` hours (default 6; `0` turns this off). Admins get a notification when a check starts failing and when it passes again, not on every run.
+
 ## Exports
 
 *Settings › Exports & API collection*:
@@ -289,6 +307,16 @@ Imports page through every result: up to 2,000 issues per board.
   - TestForge's own REST API as **OpenAPI 3.1** (`GET /api/openapi.json`) or a **Postman collection** (`GET /api/openapi/postman.json`).
 
   Both TestForge descriptions are generated from the live routers. Each operation states the role it needs.
+
+### Export builds in CI
+
+`.github/workflows/exports-build.yml` builds every script export the way a team would after downloading it. It runs on changes to the templates or the step library, and weekly, because the exports use version ranges.
+- **Java** (Selenium, Appium): `mvn test-compile`, then a Cucumber dry run.
+- **TypeScript:** `npm install` and `tsc --noEmit`. Playwright also runs `bddgen`, and Selenium TS runs a cucumber-js dry run.
+
+The dry runs fail if a step in the sample features has no step definition. No browser or device is started.
+
+Run it locally with `npm run exports:build -w server -- [--targets selenium-java,cypress] [--out <dir>] [--write-only]`. Java needs a JDK 17+ and Maven (or `MAVEN_CMD`).
 
 ## CI / CD
 
@@ -350,6 +378,7 @@ TestForge keeps its records (users, projects, test cases, defects, releases, set
 | `TF_AUTH=off` | Single-user local mode with no accounts (development only). |
 | `TF_PUBLIC_URL` | Public address, used in links in emails, chat, Slack and tracker comments, and in single sign-on redirect URIs (must match the browser address). |
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
+| `TF_SELFTEST_HOURS` | How often the read-only connection checks run (default 6, `0` = never). |
 | `TF_DATABASE_URL` | `postgres://…` keeps records in PostgreSQL instead of JSON files (see *Storage*). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |
 | `TF_AI_EXTRA_HOSTS`, `TF_TRACKER_EXTRA_HOSTS` | Extra allowed hosts for AI endpoints and Jira Data Center. |
@@ -361,6 +390,7 @@ TestForge keeps its records (users, projects, test cases, defects, releases, set
 ```bash
 npm run test:server     # control-plane unit and API tests (node:test)
 npm run typecheck       # all workspaces
+npm run exports:build -w server   # build every script export (see *Export builds in CI*)
 TF_E2E_PASSWORD=… npm run test:e2e   # Playwright end-to-end tests of TestForge itself (server must be running)
 npm test                # the sample framework's own suites against the demo app
 ```

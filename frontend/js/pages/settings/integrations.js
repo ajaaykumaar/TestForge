@@ -1,6 +1,6 @@
 // Jira & GitHub: tracker boards (stories, bugs, sign-off), the GitHub repository PRs go to, and this project's
 // board mapping. Tokens are stored as encrypted secrets; values are never sent back to the browser.
-import { $, $$, api, html, icon, render, busy, badge, fmtAgo, modal, toast } from '../../lib.js';
+import { $, $$, api, html, icon, render, busy, badge, fmtAgo, modal, toast, checkResult } from '../../lib.js';
 import { state, can, putProject } from '../../state.js';
 
 const TRACKER_FIELDS = {
@@ -17,8 +17,12 @@ const TOKEN = { jira: ['JIRA_API_TOKEN', 'API token from id.atlassian.com → Se
 
 export default async function integrationsTab(el) {
   const admin = can('admin');
-  const load = () => Promise.all([api('/trackers'), admin ? api('/secrets').catch(() => []) : [], api('/github/status').catch(() => ({})), api('/integrations').catch(() => []), api('/chat').catch(() => [])]);
-  let [trackers, secrets, gh, integrations, channels] = await load();
+  const load = () => Promise.all([api('/trackers'), admin ? api('/secrets').catch(() => []) : [], api('/github/status').catch(() => ({})), api('/integrations').catch(() => []), api('/chat').catch(() => []), admin ? api('/selftest').catch(() => []) : []]);
+  let [trackers, secrets, gh, integrations, channels, checks] = await load();
+  const lastCheck = (id) => checks.find((c) => c.id === id)?.last;
+  // Tests the saved settings (read-only calls); the result stays under the card.
+  const testBtn = (id) => admin ? html`<button type="button" class="btn sm" data-check="${id}" title="Signs in and reads what TestForge needs, using the saved settings. Nothing is changed.">${icon('network_check', 'sm')} Test connection</button>` : '';
+  const slot = (id) => html`<div data-check-slot="${id}" style="grid-column:1/-1">${checkResult(lastCheck(id))}</div>`;
   const hasSecret = (k) => secrets.some((s) => s.key === k);
   const p = state.project;
 
@@ -34,7 +38,8 @@ export default async function integrationsTab(el) {
             : html`<input class="input mono" name="${k}" value="${t.settings[k] ?? ''}" placeholder="${ph}" ${admin ? '' : 'disabled'}>`}</div>`)}
           ${secretRow(TOKEN[t.id][0], TOKEN[t.id][1], hasSecret(TOKEN[t.id][0]) || (t.id === 'github-issues' && hasSecret('GITHUB_TOKEN')), admin)}
           ${t.problems.filter((x) => x !== 'disabled').length ? html`<div class="callout warn" style="grid-column:1/-1">${icon('info')}<span>${t.problems.filter((x) => x !== 'disabled').join(' · ')}</span></div>` : ''}
-          ${admin ? html`<div class="row" style="grid-column:1/-1"><span class="spacer"></span><button class="btn primary sm" data-save-tracker>${icon('save', 'sm')} Save</button></div>` : ''}
+          ${slot(t.id)}
+          ${admin ? html`<div class="row gap-sm" style="grid-column:1/-1"><span class="spacer"></span>${testBtn(t.id)}<button class="btn primary sm" data-save-tracker>${icon('save', 'sm')} Save</button></div>` : ''}
         </div></section>`)}
 
       <section class="card">
@@ -44,7 +49,8 @@ export default async function integrationsTab(el) {
           <div class="field"><label>Base branch</label><input class="input mono" name="baseBranch" value="${ghInt.settings.baseBranch ?? ''}" placeholder="main" ${admin ? '' : 'disabled'}></div>
           <div class="field" style="grid-column:1/-1"><label>Projects folder in the repository</label><input class="input mono" name="projectsRoot" value="${ghInt.settings.projectsRoot ?? 'framework/projects'}" ${admin ? '' : 'disabled'}><span class="hint">Features and step definitions are committed under &lt;folder&gt;/&lt;project id&gt;/ on a testforge/… branch.</span></div>
           ${secretRow('GITHUB_TOKEN', 'Fine-grained token with Contents and Pull requests: read & write.', hasSecret('GITHUB_TOKEN') || gh.hasToken, admin)}
-          ${admin ? html`<div class="row" style="grid-column:1/-1"><span class="spacer"></span><button class="btn primary sm" data-save-gh>${icon('save', 'sm')} Save</button></div>` : ''}
+          ${slot('github')}
+          ${admin ? html`<div class="row gap-sm" style="grid-column:1/-1"><span class="spacer"></span>${testBtn('github')}<button class="btn primary sm" data-save-gh>${icon('save', 'sm')} Save</button></div>` : ''}
         </div></section>
 
       <section class="card">
@@ -63,19 +69,29 @@ export default async function integrationsTab(el) {
           ${admin ? html`<button class="btn sm ghost" data-secret="${c.secret}" data-help="Incoming webhook URL for ${c.name}.">${icon('key', 'sm')} Webhook</button><button class="btn sm" data-test-chat ${c.ready ? '' : 'disabled'}>Test</button>` : ''}
           <label class="switch"><input type="checkbox" data-chat-enable ${c.enabled ? 'checked' : ''} ${admin ? '' : 'disabled'}><span></span></label></div>`)}
           <div class="row gap-sm" data-bs><span class="grow col" style="gap:0"><span class="label-lg">BrowserStack (cloud devices)</span><span class="muted body-sm">${hasSecret('BROWSERSTACK_USERNAME') && hasSecret('BROWSERSTACK_ACCESS_KEY') ? 'Credentials saved' : 'BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY'}</span></span>
-          ${admin ? html`<button class="btn sm ghost" data-secret="BROWSERSTACK_USERNAME" data-help="BrowserStack user name.">${icon('key', 'sm')} User</button><button class="btn sm ghost" data-secret="BROWSERSTACK_ACCESS_KEY" data-help="BrowserStack access key.">${icon('key', 'sm')} Key</button>` : ''}</div>
+          ${admin ? html`<button class="btn sm ghost" data-secret="BROWSERSTACK_USERNAME" data-help="BrowserStack user name.">${icon('key', 'sm')} User</button><button class="btn sm ghost" data-secret="BROWSERSTACK_ACCESS_KEY" data-help="BrowserStack access key.">${icon('key', 'sm')} Key</button>${testBtn('browserstack')}` : ''}</div>
+          ${slot('browserstack')}
         </div></section>
     </div>
     ${admin ? '' : html`<p class="muted body-sm">Only admins can change integrations.</p>`}`);
   };
 
-  const refresh = async () => { [trackers, secrets, gh, integrations, channels] = await load(); draw(); };
+  const refresh = async () => { [trackers, secrets, gh, integrations, channels, checks] = await load(); draw(); };
   const values = (box) => Object.fromEntries($$('input[name],select[name]', box).map((i) => [i.name, i.value.trim()]));
   draw();
 
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.check) {
+      const id = b.dataset.check;
+      const r = await busy(b, () => api(`/selftest/${id}`, { method: 'POST' }));
+      if (!r) return;
+      checks = checks.map((c) => (c.id === id ? { ...c, last: r } : c));
+      render($(`[data-check-slot="${id}"]`, el), checkResult(r));
+      toast(r.level === 'ok' ? 'Connection works' : r.level === 'warn' ? 'Connected, with warnings' : 'Connection check failed', r.level === 'fail' ? 'error' : r.level === 'warn' ? 'warning' : 'success');
+      return;
+    }
     if (b.dataset.secret) {
       const key = b.dataset.secret;
       const v = await modal({ title: `Set ${key}`, subtitle: b.dataset.help, fields: [{ name: 'value', label: 'Value', type: 'password', required: true }], submitLabel: 'Save secret' });

@@ -17,6 +17,7 @@ import { notifyBug } from './chat';
 import { githubSettings } from './github';
 import { integrations, secrets } from './settings';
 import { workItems } from './workitems';
+import { runStep, type CheckStep, type StepResult } from '../lib/checks';
 
 const EXTRA_HOSTS = () => process.env.TF_TRACKER_EXTRA_HOSTS ?? '';
 
@@ -377,4 +378,71 @@ export async function fileBug(trackerId: string, runId: string, findingId: strin
   bugs.add(rec);
   const notification = await notifyBug({ key, url, title: bug.title, severity: f.severity, kind: f.kind, page: f.url, env: data.env.name, runId, by: actor });
   return { ...rec, duplicate: false, notification };
+}
+
+// ── Connection check ────────────────────────────────────────────────
+
+/**
+ * Settings › Test connection: read-only calls that show what works (sign-in, project, issue types, permissions,
+ * labels) and what is missing. Nothing is created or changed on the board.
+ */
+export async function checkTracker(id: string): Promise<CheckStep[]> {
+  if (!TRACKER_IDS.includes(id as TrackerId)) throw new TrackerError(`Unknown tracker ${id}`, 404);
+  const missing = problems(id as TrackerId).filter((p) => p !== 'disabled');
+  if (missing.length) return [{ label: 'Settings', level: 'fail', detail: missing.join('; ') }];
+  const steps: CheckStep[] = [];
+  const step = (label: string, fn: () => Promise<StepResult | void>) => runStep(steps, label, fn);
+  if (id === 'jira') {
+    const c = jiraCfg();
+    const v = jiraApi();
+    if (!(await step('Sign in', async () => {
+      const me = await jira<{ displayName?: string; emailAddress?: string; name?: string }>('GET', `/rest/api/${v}/myself`);
+      return { detail: `as ${me.displayName ?? me.name ?? me.emailAddress ?? 'unknown'}` };
+    }))) return steps;
+    let types: string[] = [];
+    if (!(await step(`Project ${c.project}`, async () => {
+      const p = await jira<{ name?: string; issueTypes?: { name: string }[] }>('GET', `/rest/api/${v}/project/${encodeURIComponent(c.project)}`);
+      types = (p.issueTypes ?? []).map((t) => t.name);
+      return { detail: p.name };
+    }))) return steps;
+    const lower = new Set(types.map((t) => t.toLowerCase()));
+    const absent = [...c.storyTypes, c.bugType].filter((t) => !lower.has(t.toLowerCase()));
+    steps.push(absent.length
+      ? { label: 'Issue types', level: absent.includes(c.bugType) ? 'fail' : 'warn', detail: `${absent.join(', ')} not in ${c.project} (it has ${types.join(', ') || 'none'})` }
+      : { label: 'Issue types', level: 'ok', detail: [...c.storyTypes, c.bugType].join(', ') });
+    await step('Permissions', async () => {
+      const want = ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'ADD_COMMENTS', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
+      const r = await jira<{ permissions: Record<string, { havePermission: boolean }> }>('GET', `/rest/api/${v}/mypermissions?projectKey=${encodeURIComponent(c.project)}&permissions=${want.join(',')}`);
+      const lacking = want.filter((k) => r.permissions?.[k] && !r.permissions[k].havePermission);
+      if (lacking.includes('BROWSE_PROJECTS') || lacking.includes('CREATE_ISSUES')) throw new Error(`missing ${lacking.join(', ')}`);
+      return lacking.length ? { level: 'warn', detail: `missing ${lacking.join(', ')} (sign-off and assignment will fail)` } : { detail: 'browse, create, comment, transition, assign' };
+    });
+    const fields = [['Sprint field', c.sprintField], ['Acceptance-criteria field', c.criteriaField]].filter(([, f]) => f);
+    if (fields.length) {
+      await step('Custom fields', async () => {
+        const all = await jira<{ id: string; name: string }[]>('GET', `/rest/api/${v}/field`);
+        const unknown = fields.filter(([, f]) => !all.some((x) => x.id === f));
+        if (unknown.length) return { level: 'warn', detail: unknown.map(([l, f]) => `${l} ${f} does not exist`).join('; ') };
+        return { detail: fields.map(([, f]) => `${f} (${all.find((x) => x.id === f)!.name})`).join(', ') };
+      });
+    }
+  } else {
+    const c = ghCfg();
+    if (!(await step(`Repository ${c.repo}`, async () => {
+      const r = await gh<{ full_name: string; private: boolean; has_issues: boolean; permissions?: { push?: boolean; triage?: boolean } }>('GET', '');
+      if (!r.has_issues) throw new Error('Issues are turned off for this repository');
+      const write = r.permissions ? r.permissions.push || r.permissions.triage : undefined;
+      if (write === false) return { level: 'warn', detail: `${r.full_name}: read only (bugs and sign-off need Issues: write)` };
+      return { detail: `${r.full_name}${r.private ? ' (private)' : ''}` };
+    }))) return steps;
+    for (const [what, label] of [['Epic label', c.epicLabel], ['Story label', c.storyLabel]] as const) {
+      await step(what, async () => {
+        try { await gh('GET', `/labels/${encodeURIComponent(label)}`); return { detail: label }; } catch (e) {
+          if ((e as TrackerError).status === 404) return { level: 'warn', detail: `"${label}" does not exist yet: nothing will be imported until issues carry it` };
+          throw e;
+        }
+      });
+    }
+  }
+  return steps;
 }

@@ -101,13 +101,14 @@ export async function scriptsZip(p: Project, target: ExportTarget, cases: TestCa
   return { name: `${root}.zip`, buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) };
 }
 
-const STANDALONE_FIXTURES = `import { test as base, expect } from '@playwright/test';
-import { createBdd } from 'playwright-bdd';
+// playwright-bdd's own `test` adds the $testInfo / $tags fixtures the shared steps use.
+const STANDALONE_FIXTURES = `import { expect } from '@playwright/test';
+import { createBdd, test as base } from 'playwright-bdd';
 
 export interface World { vars: Record<string, string>; headers: Record<string, string>; response?: { status: number; body: unknown; headers: Record<string, string> } }
 export const test = base.extend<{ world: World }>({ world: async ({}, use) => { await use({ vars: {}, headers: {} }); } });
 export { expect };
-export const { Given, When, Then, Before, After } = createBdd(test);
+export const { Given, When, Then, Before, After, Step } = createBdd(test);
 export function resolve(text: string, world: World): string {
   return text.replace(/<([\\w-]+)>/g, (m, k) => world.vars[k] ?? m).replace(/\\$\\{([A-Z0-9_]+)\\}/g, (m, k) => process.env[k] ?? m);
 }

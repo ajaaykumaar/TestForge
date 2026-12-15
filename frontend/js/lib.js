@@ -289,3 +289,14 @@ export async function copy(text) {
 export const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 export const empty = (iconName, title, text = '', action = '') => html`<div class="empty">${icon(iconName)}<div class="h-sm">${title}</div>${text ? html`<div class="body-sm" style="max-width:420px">${text}</div>` : ''}${action}</div>`;
 export const loading = (text = 'Loading…') => html`<div class="empty"><span class="spinner"></span><div class="body-sm">${text}</div></div>`;
+
+const CHECK_ICON = { ok: ['check_circle', 'ok'], warn: ['warning', 'warn'], fail: ['error', 'err'] };
+/** The steps of a connection check (Settings › Test connection, Admin › Connection checks). */
+export function checkResult(r) {
+  if (!r) return '';
+  return html`<div class="col" style="gap:6px" data-check-result>
+    ${r.steps.map((s) => html`<div class="row gap-xs body-sm" style="align-items:flex-start">${icon(CHECK_ICON[s.level][0], `sm ${CHECK_ICON[s.level][1]}`)}<span class="grow" style="min-width:0;overflow-wrap:anywhere"><span class="label-lg">${s.label}</span>${s.detail ? html` <span class="muted">· ${s.detail}</span>` : ''}</span></div>`)}
+    <span class="muted body-sm">Checked ${fmtAgo(r.at)}${r.by && r.by !== 'schedule' ? ` by ${r.by}` : r.by === 'schedule' ? ' (scheduled)' : ''} · ${r.ms} ms</span></div>`;
+}
+/** Badge for a check's overall level. */
+export const checkBadge = (level) => badge(level === 'ok' ? 'passed' : level === 'warn' ? 'warnings' : 'failed', level === 'ok' ? 'pass' : level === 'warn' ? 'flaky' : 'fail');

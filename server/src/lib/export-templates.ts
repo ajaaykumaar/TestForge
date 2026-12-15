@@ -206,6 +206,8 @@ public class CommonSteps {
 `;
 
 // ── Cucumber.js (Selenium TS) / WebdriverIO / Cypress / Appium TS ─────────────
+// WebdriverIO 9 publishes its types through package exports: bundler resolution, plus its global types.
+const wdioTsconfig = `{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "strict": true, "esModuleInterop": true, "skipLibCheck": true, "noEmit": true, "types": ["node", "@wdio/globals/types", "@wdio/cucumber-framework"] } }\n`;
 const tsconfig = `{ "compilerOptions": { "target": "ES2022", "module": "commonjs", "moduleResolution": "node", "strict": true, "esModuleInterop": true, "skipLibCheck": true, "types": ["node"] } }\n`;
 const resolveTs = `export const vars: Record<string, string> = {};
 export const resolve = (t: string) => t.replace(/<([\\w-]+)>/g, (m, k) => vars[k] ?? m).replace(/\\$\\{([A-Z0-9_]+)\\}/g, (m, k) => process.env[k] ?? m);
@@ -232,7 +234,10 @@ async function field(label: string): Promise<WebElement> {
 }
 const role = (n: string, r: string) => (r === 'heading' ? By.xpath(\`(//h1|//h2|//h3|//h4|//*[@role='heading'])[contains(normalize-space(.),\${q(n)})]\`) : r === 'link' ? By.xpath(\`//a[contains(normalize-space(.),\${q(n)})]\`) : By.xpath(\`(//button|//*[@role='\${r}'])[contains(normalize-space(.),\${q(n)}) or @aria-label=\${q(n)}]\`));
 
-Before(async () => { driver = await new Builder().forBrowser('chrome').setChromeOptions(process.env.HEADLESS === 'false' ? new chrome.Options() : new chrome.Options().addArguments('--headless=new')).build(); Object.keys(vars).forEach((k) => delete vars[k]); });
+Before(async () => {
+  const options = new chrome.Options();
+  if (process.env.HEADLESS !== 'false') options.addArguments('--headless=new');
+  driver = await new Builder().forBrowser('chrome').setChromeOptions(options).build(); Object.keys(vars).forEach((k) => delete vars[k]); });
 After(async function () { await driver?.quit(); });
 
 Given('I open the {string} page', async (p: string) => { await driver.get(url(p)); });
@@ -461,7 +466,7 @@ export function scaffold(target: ExportTarget, c: ExportContext): { files: Recor
       return {
         featuresDir: 'features', referenceDir: 'steps/project',
         files: {
-          'package.json': pkg({ '@playwright/test': '^1.49.1', 'playwright-bdd': '^8.0.0', '@axe-core/playwright': '^4.10.0', 'typescript': '^5.7.2', '@types/node': '^22.10.0' }, { test: 'bddgen && playwright test', 'test:headed': 'bddgen && playwright test --headed' }),
+          'package.json': pkg({ '@playwright/test': '^1.49.1', 'playwright-bdd': '^9.2.1', '@axe-core/playwright': '^4.10.0', 'typescript': '^5.7.2', '@types/node': '^22.10.0' }, { test: 'bddgen && playwright test', 'test:headed': 'bddgen && playwright test --headed' }),
           'playwright.config.ts': `import { defineConfig, devices } from '@playwright/test';\nimport { defineBddConfig } from 'playwright-bdd';\n\nconst testDir = defineBddConfig({ features: 'features/**/*.feature', steps: ['steps/**/*.ts', 'fixtures.ts'] });\n\nexport default defineConfig({\n  testDir,\n  grepInvert: /@draft/,\n  use: { baseURL: process.env.BASE_URL ?? '${c.baseUrl}', testIdAttribute: 'data-testid', trace: 'on-first-retry', screenshot: 'only-on-failure' },\n  reporter: [['list'], ['html', { open: 'never' }]],\n  projects: [{ name: 'chromium', use: devices['Desktop Chrome'] }, { name: 'firefox', use: devices['Desktop Firefox'] }, { name: 'webkit', use: devices['Desktop Safari'] }],\n});\n`,
           'tsconfig.json': tsconfig,
           'README.md': readme(c, 'Playwright + Cucumber', 'npm install\nnpx playwright install\nnpm test'),
@@ -495,7 +500,7 @@ export function scaffold(target: ExportTarget, c: ExportContext): { files: Recor
           '.cypress-cucumber-preprocessorrc.json': JSON.stringify({ stepDefinitions: 'cypress/support/step_definitions/**/*.ts', filterSpecs: true, omitFiltered: true }, null, 2) + '\n',
           'cypress/support/e2e.ts': '// Global Cypress setup\n',
           'cypress/support/step_definitions/common.steps.ts': cypressSteps,
-          'tsconfig.json': `{ "compilerOptions": { "target": "ES2022", "lib": ["ES2022", "DOM"], "types": ["cypress", "node"], "strict": true, "esModuleInterop": true, "moduleResolution": "bundler", "module": "ESNext" } }\n`,
+          'tsconfig.json': `{ "compilerOptions": { "target": "ES2022", "lib": ["ES2022", "DOM"], "types": ["cypress", "node"], "strict": true, "esModuleInterop": true, "skipLibCheck": true, "moduleResolution": "bundler", "module": "ESNext" } }\n`,
           'README.md': readme(c, 'Cypress + Cucumber', 'npm install\nnpx cypress run --env TAGS="not @draft"'),
         },
       };
@@ -505,7 +510,7 @@ export function scaffold(target: ExportTarget, c: ExportContext): { files: Recor
         files: {
           'package.json': pkg({ '@wdio/cli': '^9.4.0', '@wdio/local-runner': '^9.4.0', '@wdio/cucumber-framework': '^9.4.0', '@wdio/spec-reporter': '^9.4.0', '@wdio/globals': '^9.4.0', 'typescript': '^5.7.2', 'ts-node': '^10.9.2', '@types/node': '^22.10.0' }, { test: 'wdio run wdio.conf.ts' }),
           'wdio.conf.ts': `export const config: WebdriverIO.Config = {\n  runner: 'local',\n  specs: ['./features/**/*.feature'],\n  maxInstances: 4,\n  baseUrl: process.env.BASE_URL ?? '${c.baseUrl}',\n  capabilities: [{ browserName: 'chrome', 'goog:chromeOptions': { args: process.env.HEADLESS === 'false' ? [] : ['--headless=new'] } }],\n  framework: 'cucumber',\n  reporters: ['spec'],\n  cucumberOpts: { require: ['./steps/**/*.ts'], tagExpression: 'not @draft', timeout: 60000 },\n};\n`,
-          'tsconfig.json': tsconfig, 'steps/resolve.ts': resolveTs, 'steps/common.steps.ts': wdioWebSteps,
+          'tsconfig.json': wdioTsconfig, 'steps/resolve.ts': resolveTs, 'steps/common.steps.ts': wdioWebSteps,
           'README.md': readme(c, 'WebdriverIO + Cucumber', 'npm install\nnpm test'),
         },
       };
@@ -515,7 +520,7 @@ export function scaffold(target: ExportTarget, c: ExportContext): { files: Recor
         files: {
           'package.json': pkg({ '@wdio/cli': '^9.4.0', '@wdio/local-runner': '^9.4.0', '@wdio/cucumber-framework': '^9.4.0', '@wdio/appium-service': '^9.4.0', '@wdio/spec-reporter': '^9.4.0', '@wdio/globals': '^9.4.0', 'appium': '^2.13.0', 'typescript': '^5.7.2', 'ts-node': '^10.9.2', '@types/node': '^22.10.0' }, { 'test:android': 'PLATFORM=android wdio run wdio.conf.ts', 'test:ios': 'PLATFORM=ios wdio run wdio.conf.ts' }),
           'wdio.conf.ts': `const ios = process.env.PLATFORM === 'ios';\nexport const config: WebdriverIO.Config = {\n  runner: 'local',\n  port: 4723,\n  specs: ['./features/**/*.feature'],\n  maxInstances: 1,\n  services: ['appium'],\n  capabilities: [ios\n    ? { platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:deviceName': process.env.DEVICE ?? 'iPhone 15', ${c.iosBundleId ? `'appium:bundleId': '${c.iosBundleId}', ` : ''}'appium:app': process.env.APP }\n    : { platformName: 'Android', 'appium:automationName': 'UiAutomator2', 'appium:deviceName': process.env.DEVICE ?? 'Android Emulator', ${c.androidPackage ? `'appium:appPackage': '${c.androidPackage}', ` : ''}${c.androidActivity ? `'appium:appActivity': '${c.androidActivity}', ` : ''}'appium:app': process.env.APP }],\n  framework: 'cucumber',\n  reporters: ['spec'],\n  cucumberOpts: { require: ['./steps/**/*.ts'], tagExpression: ios ? 'not @draft and not @android' : 'not @draft and not @ios', timeout: 300000 },\n};\n`,
-          'tsconfig.json': tsconfig, 'steps/resolve.ts': resolveTs, 'steps/mobile.steps.ts': appiumTsSteps,
+          'tsconfig.json': wdioTsconfig, 'steps/resolve.ts': resolveTs, 'steps/mobile.steps.ts': appiumTsSteps,
           'README.md': readme(c, 'Appium 2 + WebdriverIO + Cucumber', 'npm install\nnpx appium driver install uiautomator2   # Android\nnpx appium driver install xcuitest       # iOS (macOS)\nAPP=/path/app.apk npm run test:android'),
         },
       };

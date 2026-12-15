@@ -10,6 +10,7 @@
  */
 import { config } from '../config';
 import { integrations, secrets } from './settings';
+import { runStep, type CheckStep } from '../lib/checks';
 
 export const BRANCH_RE = /^test\/sprint-[a-z0-9.]+\/[A-Z][A-Z0-9]{1,9}-\d{1,6}\/[A-Z][A-Z0-9]{1,9}-\d{1,6}(-[a-z0-9-]{1,50})?$/;
 /** Project delivery branches: testforge/<project id>/<slug>. */
@@ -61,7 +62,7 @@ class GitHubClient {
   private async call<T>(method: string, route: string, body?: unknown): Promise<T> {
     const { token, repo } = this.s;
     const res = await fetch(`${config.github.apiUrl}/repos/${repo}${route}`, {
-      method,
+      method, signal: AbortSignal.timeout(30_000),
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
@@ -92,6 +93,32 @@ class GitHubClient {
     } catch (e) {
       return { configured: false, repo: s.repo, baseBranch: s.baseBranch, specRoot: s.specRoot, hasToken: true, error: (e as Error).message };
     }
+  }
+
+  /** Settings › Test connection: token, repository access, base branch and projects folder (read-only). */
+  async check(): Promise<CheckStep[]> {
+    const s = githubSettings();
+    const missing = [!s.repo || !/^[\w.-]+\/[\w.-]+$/.test(s.repo) ? 'repository missing (owner/name)' : '', !s.token ? 'secret GITHUB_TOKEN missing' : ''].filter(Boolean);
+    if (missing.length) return [{ label: 'Settings', level: 'fail', detail: missing.join('; ') }];
+    const steps: CheckStep[] = [];
+    let base = s.baseBranch;
+    if (!(await runStep(steps, `Repository ${s.repo}`, async () => {
+      const r = await this.call<{ full_name: string; default_branch: string; private: boolean; permissions?: Record<string, boolean> }>('GET', '');
+      base ||= r.default_branch;
+      if (r.permissions && !r.permissions.push) return { level: 'fail', detail: `${r.full_name}: read only. Pull requests need Contents and Pull requests: write` };
+      return { detail: `${r.full_name}${r.private ? ' (private)' : ''}${r.permissions ? ', can push' : ''}` };
+    }))) return steps;
+    if (!(await runStep(steps, `Base branch ${base}`, async () => {
+      const b = await this.call<{ protected: boolean }>('GET', `/branches/${encodeURIComponent(base)}`);
+      return { detail: b.protected ? 'exists, protected' : 'exists' };
+    }))) return steps;
+    await runStep(steps, `Projects folder ${s.projectsRoot}`, async () => {
+      try { await this.call('GET', `/contents/${s.projectsRoot.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(base)}`); return { detail: `found on ${base}` }; } catch (e) {
+        if ((e as GitHubError).status === 404) return { level: 'warn', detail: `not on ${base} yet: the first pull request creates it` };
+        throw e;
+      }
+    });
+    return steps;
   }
 
   async baseBranch() {

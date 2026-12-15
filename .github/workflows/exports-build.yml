@@ -1,0 +1,77 @@
+# Builds every script export (Settings › Exports) the way a team would after downloading it: Java exports with
+# Maven (compile + a Cucumber dry run), TypeScript exports with npm + tsc (+ bddgen / a cucumber-js dry run).
+# A dry run fails when a step in the sample features has no step definition. Nothing opens a browser or a device.
+name: Export builds
+
+on:
+  pull_request:
+    paths:
+      - 'server/src/lib/export-templates.ts'
+      - 'server/src/services/exporters.ts'
+      - 'server/src/cli/build-exports.ts'
+      - 'framework/bdd/steps/**'
+      - 'framework/utils/a11y.ts'
+      - '.github/workflows/exports-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server/src/lib/export-templates.ts'
+      - 'server/src/services/exporters.ts'
+      - 'framework/bdd/steps/**'
+  schedule:
+    # Weekly: the exports use caret ranges, so a new release of a dependency can break them without a change here.
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: exports-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [playwright, selenium-ts, cypress, webdriverio, appium-ts, selenium-java, appium-java]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java 21 and Maven
+        if: endsWith(matrix.target, '-java')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: server/src/lib/export-templates.ts
+
+      - name: Install TestForge (no browser downloads)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build the ${{ matrix.target }} export
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm run exports:build -w server -- --targets ${{ matrix.target }} --out "$RUNNER_TEMP/exports"
+
+      - name: Keep the generated project on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/exports/${{ matrix.target }}
+            !${{ runner.temp }}/exports/${{ matrix.target }}/node_modules
+            !${{ runner.temp }}/exports/${{ matrix.target }}/target
+          retention-days: 7

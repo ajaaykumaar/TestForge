@@ -256,6 +256,7 @@ const READ_RULES: [RegExp, Permission][] = [
   [/^\/api\/users(\/|$)/, 'admin'],
   [/^\/api\/admin(\/|$)/, 'admin'],
   [/^\/api\/sso(\/|$)/, 'admin'],
+  [/^\/api\/selftest(\/|$)/, 'admin'],
 ];
 const WRITE_RULES: [string, RegExp, Permission][] = [
   // Project BDD assets + Test validator: QA engineers.
