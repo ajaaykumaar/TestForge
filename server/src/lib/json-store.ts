@@ -1,19 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from '../config';
+import { storageBackend } from './storage';
 
-/** Tiny JSON document store with atomic writes (write temp + rename). Good enough for a single control-plane node. */
+/**
+ * In-memory JSON document with synchronous reads and updates. Persistence is the storage backend's job
+ * (lib/storage.ts): an atomic file in TF_DATA_DIR by default, a row in PostgreSQL when TF_DATABASE_URL is set.
+ * Good for a single control-plane node.
+ */
 export class JsonStore<T> {
   private value: T;
-  private readonly file: string;
 
-  constructor(name: string, private readonly defaults: () => T) {
-    this.file = path.join(DATA_DIR, name);
-    try {
-      this.value = JSON.parse(fs.readFileSync(this.file, 'utf8')) as T;
-    } catch {
+  constructor(private readonly name: string, private readonly defaults: () => T) {
+    const stored = storageBackend().read(name) as T | undefined;
+    if (stored === undefined || stored === null) {
       this.value = defaults();
       this.flush();
+    } else {
+      this.value = stored;
     }
   }
 
@@ -28,9 +31,7 @@ export class JsonStore<T> {
   }
 
   private flush() {
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.value, null, 2));
-    fs.renameSync(tmp, this.file);
+    storageBackend().write(this.name, this.value);
   }
 }
 

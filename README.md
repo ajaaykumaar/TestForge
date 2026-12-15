@@ -284,6 +284,24 @@ docker compose up --build
 - **Ports:** 4000 (workspace), 4001 (Admin console) and 4100 (demo app).
 - **First run:** create the admin from the browser, using `TF_API_TOKEN` as the setup token.
 - **Volumes:** data, signed-in sessions, project features and visual baselines persist in volumes.
+- **PostgreSQL:** `docker compose --profile postgres up --build` adds a database. Set `POSTGRES_PASSWORD` and `TF_DATABASE_URL=postgres://testforge:<password>@postgres:5432/testforge` in `.env`.
+
+## Storage
+
+TestForge keeps its records (users, projects, test cases, defects, releases, settings…) as JSON documents in `TF_DATA_DIR` by default. Set `TF_DATABASE_URL` to keep them in **PostgreSQL** instead (one row per document in `tf_documents`, `data jsonb`):
+
+- **First start:** the documents already in `TF_DATA_DIR` are imported once. After that the database is the source of truth and those files are no longer read.
+- **Reads and writes:** documents are loaded at startup and served from memory. Changes are written behind in order, retried while the database is unreachable, and flushed on shutdown. The Admin console shows the backend and any write errors; `/api/health` reports `degraded` while writes fail. Run one TestForge node per database.
+- **Still on disk** in `TF_DATA_DIR` (keep it on a volume): run records and artifacts, reports, uploaded test plans, sessions and the audit log. The quarantine list is also mirrored to a file for the test runner.
+- **Tools:**
+
+  ```bash
+  npm run db -w server -- status              # documents in the database, when JSON was imported
+  npm run db -w server -- migrate [--force]   # import TF_DATA_DIR's JSON again (--force overwrites rows)
+  npm run db -w server -- export ./backup     # every document as a JSON file: a backup, or the way back to file storage
+  ```
+
+  Stop TestForge before `migrate --force` or `export`.
 
 ## Environment variables
 
@@ -298,6 +316,7 @@ docker compose up --build
 | `TF_AUTH=off` | Single-user local mode with no accounts (development only). |
 | `TF_PUBLIC_URL` | Public address, used in links in emails, chat, Slack and tracker comments. |
 | `TF_DATA_DIR` | Where users, runs, cases, defects and settings are stored (`server/data`). |
+| `TF_DATABASE_URL` | `postgres://…` keeps records in PostgreSQL instead of JSON files (see *Storage*). |
 | `TF_MAX_CONCURRENT_RUNS`, `TF_RUN_RETENTION_*`, `TF_ARTIFACT_RETENTION_DAYS` | Capacity and retention. |
 | `TF_AI_EXTRA_HOSTS`, `TF_TRACKER_EXTRA_HOSTS` | Extra allowed hosts for AI endpoints and Jira Data Center. |
 | `TF_K6_PATH`, `TF_JAVA_PATH`, `TF_JMETER_HOME`, `TF_ZAP_HOME` | Where k6, Java, JMeter and ZAP are, when they are not on the `PATH` (the Docker image sets them up). `TF_ZAP_HEAP` sets ZAP's Java heap (`1g`). |

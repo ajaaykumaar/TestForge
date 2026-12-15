@@ -3,6 +3,8 @@
 #   Admin console  http://localhost:4001   (admins only: people, access, progress, assignments, audit)
 #   Demo target    http://localhost:4100   (sample app; remove the `demo` service when testing your own app)
 # First run: open :4000, create the admin account and enter TF_API_TOKEN as the setup token.
+# PostgreSQL storage (optional): docker compose --profile postgres up --build, with
+#   TF_DATABASE_URL=postgres://testforge:${POSTGRES_PASSWORD}@postgres:5432/testforge in .env
 services:
   testforge:
     build: .
@@ -24,12 +26,28 @@ services:
       TF_VIEWER_TOKEN: ${TF_VIEWER_TOKEN:-}
       TF_ACCESS_TOKENS: ${TF_ACCESS_TOKENS:-}
       TF_ALLOWED_HOSTS: ${TF_ALLOWED_HOSTS:-}
+      TF_DATABASE_URL: ${TF_DATABASE_URL:-}   # empty = JSON files in the data volume
     volumes:
       - testforge-data:/data
       - testforge-auth:/app/framework/.auth
       - testforge-projects:/app/framework/projects
       - ./framework/baselines:/app/framework/baselines
     ipc: host        # recommended for Chromium
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: testforge
+      POSTGRES_USER: testforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD to use the postgres profile}
+    volumes:
+      - testforge-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testforge -d testforge"]
+      interval: 5s
+      retries: 20
     restart: unless-stopped
 
   demo:
@@ -43,3 +61,4 @@ volumes:
   testforge-data:
   testforge-auth:
   testforge-projects:
+  testforge-pg:

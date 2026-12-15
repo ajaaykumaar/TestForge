@@ -13,6 +13,7 @@ import { configureTracker, fileBug, filedBugs, importStories, listEpics, listSto
 import { configureChannel, digestStats, listChannels, sendDigest, testChannel } from './services/chat';
 import { DIGEST_PERIODS, type DigestPeriod } from './lib/chat';
 import { readAudit } from './lib/audit';
+import { storageStatus } from './lib/storage';
 import { runNode, playwrightCli } from './lib/proc';
 import { safeEqual, type Principal } from './lib/security';
 import { agents } from './services/agents';
@@ -406,4 +407,8 @@ api.post('/hooks/trigger', h((req, res) => {
 }));
 
 api.post('/catalog/refresh', h(async () => { invalidateCatalog(); return getCatalog(true); }));
-api.get('/health', h(async () => ({ status: 'ok', playwright: (await runNode(playwrightCli(), ['--version'])).stdout.trim() })));
+api.get('/health', h(async () => {
+  const st = storageStatus();
+  const storageOk = st.kind !== 'postgres' || !st.lastError;
+  return { status: storageOk ? 'ok' : 'degraded', storage: st.kind, ...(storageOk ? {} : { storageError: 'database writes are failing; see the server log' }), playwright: (await runNode(playwrightCli(), ['--version'])).stdout.trim() };
+}));

@@ -5,6 +5,7 @@
  *   POST /admin/assignments       assign / unassign stories to a QA (optionally on Jira / GitHub too)
  *   GET  /admin/people/:id        one person's work: stories, cases, runs, defects, recent actions
  */
+import { storageStatus } from '../lib/storage';
 import express from 'express';
 import { h, actorName, HttpError } from '../lib/http';
 import { readAudit } from '../lib/audit';
@@ -104,6 +105,7 @@ adminApi.get('/admin/overview', h((req) => {
     },
     trend: [...perDay].map(([day, v]) => ({ day, ...v })),
     projects: ps, team,
+    storage: storageStatus(),
     activity: readAudit(40).filter((a) => !a.path.startsWith('/api/auth/')).slice(0, 25),
   };
 }));

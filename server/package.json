@@ -8,7 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "validate:generated": "tsx src/cli/validate-generated.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "db": "tsx src/cli/db.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -26,12 +27,15 @@
     "newman": "^6.2.3",
     "nodemailer": "^7.0.13",
     "pdfjs-dist": "^6.5.438",
+    "pg": "^8.23.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^6.4.24",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
