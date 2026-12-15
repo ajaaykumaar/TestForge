@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { compileDefs, effectiveKinds, extractStepDefs, lintFeature, parseFeature, renderFeature, snippetFor } from '../src/lib/gherkin';
-import { stepCodeLint, validateFeatureText } from '../src/services/bdd';
+import { placeholdersAsStrings, stepCodeLint, validateFeatureText } from '../src/services/bdd';
 import { normaliseProject } from '../src/services/projects';
 
 const project = { ...normaliseProject({ name: 'Acme', key: 'ACME', platforms: ['web'], baseUrl: 'http://localhost:4100' }), id: 'default', createdAt: '', createdBy: '', updatedAt: '' };
@@ -70,6 +70,12 @@ describe('step binding', () => {
   });
   it('binds quoted and bare <placeholders> as strings', () => {
     const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I click "<button>"'));
+    assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => c.status === 'fail')));
+  });
+  it('keeps a <placeholder> inside a quoted string as part of that string', () => {
+    assert.equal(placeholdersAsStrings('I send a GET request to "/api/products/<pid>"'), 'I send a GET request to "/api/products/<pid>"');
+    assert.equal(placeholdersAsStrings('I click <button> then "<x>" and \'a <b>\''), 'I click "button" then "<x>" and \'a <b>\'');
+    const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I click "Add <item> to cart"'));
     assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => c.status === 'fail')));
   });
   it('reports undefined steps with a snippet', () => {

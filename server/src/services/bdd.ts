@@ -145,12 +145,18 @@ export function validateFeatureText(p: Project, text: string, file?: string): Fe
   return finish(checks, t0, file, { name: f.name, tags: f.tags, scenarios });
 }
 
+/** Rewrites bare <placeholder>s to "placeholder" so they match {string}; quoted text is kept as written. */
+export function placeholdersAsStrings(text: string): string {
+  return text.split(/("[^"]*"|'[^']*')/).map((part, i) => (i % 2 ? part : part.replace(/<([\w-]+)>/g, '"$1"'))).join('');
+}
+
 function bindSteps(p: Project, f: GFeature) {
   const m = compileDefs(bdd.catalogue(p));
   const issues: Issue[] = m.invalid.map((x) => ({ level: 'error' as const, rule: 'invalid-expression', message: `${x.def.file}:${x.def.line} ${x.error}` }));
   const report = (st: GFeature['background'][number]): StepReport => {
     // Outline / runtime placeholders behave like strings, whether or not the author already quoted them.
-    const text = st.text.replace(/(["'])<([\w-]+)>\1/g, '"$2"').replace(/<([\w-]+)>/g, '"$1"');
+    // Inside a quoted string ("/api/products/<pid>") the placeholder is already part of a string, so leave it.
+    const text = placeholdersAsStrings(st.text);
     const defs = m.match(text);
     const bound = defs.length === 1 ? 'ok' : defs.length ? 'ambiguous' : 'undefined';
     if (bound === 'undefined') issues.push({ level: 'error', rule: 'undefined-step', message: `No step definition matches "${st.keyword} ${st.text}"`, line: st.line });
