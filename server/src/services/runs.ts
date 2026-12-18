@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BROWSER_PROJECTS, config, FRAMEWORK_DIR, RUNS_DIR, TYPE_TAGS } from '../config';
 import { hub } from '../lib/hub';
+import { makeRedactor, redactDeep, secretValues, type Redactor } from '../lib/redact';
 import { planRetention, retentionFromEnv, type RetentionPolicy } from '../lib/retention';
 import { writeJsonAtomic } from '../lib/json-store';
 import { bddgenCli, killTree, playwrightCli, runNode, spawnNode } from '../lib/proc';
@@ -299,6 +300,8 @@ private spawn(run: RunRec) {
       PW_TEST_HTML_REPORT_OPEN: 'never',
       ...(req.bdd ? { TF_BDD_PROJECT: req.bdd.project, TF_BDD_PLATFORM: req.bdd.platform, TF_TEST_DATA_FILE: testData.writeRunFile(req.bdd.project, run.env.id, run.id) } : {}),
     };
+    // Secret values never reach the run's log, steps, errors or live stream (Playwright names steps after typed text).
+    this.redactors.set(run.id, makeRedactor(secretValues(secrets.asEnv(), childEnv)));
     if (req.bdd && !extraEnv.__generated) return this.generate(run, childEnv, extraEnv);
 
     run.status = 'running';
@@ -374,6 +377,7 @@ private spawn(run: RunRec) {
     for (const fn of this.finishListeners) {
       try { fn(run); } catch (e) { console.error('[runs] finish listener failed:', (e as Error).message); }
     }
+    this.redactors.delete(run.id);
   }
 
   private onLine(run: RunRec, line: string) {
@@ -389,6 +393,7 @@ private spawn(run: RunRec) {
 
   /** Applies one reporter event to the run model, then forwards it (sometimes enriched) to subscribers. */
   private apply(run: RunRec, ev: Record<string, any>) {
+    if (ev.type !== 'live:frame') ev = redactDeep(ev, this.redact(run));
     const attemptOf = (t: TestRec | undefined, retry: number) => t?.attempts.find((a) => a.retry === retry);
     switch (ev.type) {
       case 'run:begin': {
@@ -477,7 +482,12 @@ private spawn(run: RunRec) {
     return undefined;
   }
 
+  /** Per-run secret masks; kept in memory only, never persisted. */
+  private redactors = new Map<string, Redactor>();
+  private redact(run: RunRec): Redactor { return this.redactors.get(run.id) ?? ((t) => t); }
+
   private pushLog(run: RunRec, text: string, stream = 'stdout') {
+    text = this.redact(run)(text);
     run.log.push(text);
     if (run.log.length > LOG_CAP) run.log.splice(0, run.log.length - LOG_CAP);
     this.emit(run, { type: 'runner:log', stream, text, ts: Date.now() });
