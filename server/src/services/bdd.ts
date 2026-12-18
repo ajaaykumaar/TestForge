@@ -149,6 +149,10 @@ export function validateFeatureText(p: Project, text: string, file?: string): Fe
 export function placeholdersAsStrings(text: string): string {
   return text.split(/("[^"]*"|'[^']*')/).map((part, i) => (i % 2 ? part : part.replace(/<([\w-]+)>/g, '"$1"'))).join('');
 }
+/** Rewrites bare <placeholder>s to 0, so an outline value used as a number ("status should be <status>") matches {int}/{float}. */
+export function placeholdersAsNumbers(text: string): string {
+  return text.split(/("[^"]*"|'[^']*')/).map((part, i) => (i % 2 ? part : part.replace(/<([\w-]+)>/g, '0'))).join('');
+}
 
 function bindSteps(p: Project, f: GFeature) {
   const m = compileDefs(bdd.catalogue(p));
@@ -156,8 +160,9 @@ function bindSteps(p: Project, f: GFeature) {
   const report = (st: GFeature['background'][number]): StepReport => {
     // Outline / runtime placeholders behave like strings, whether or not the author already quoted them.
     // Inside a quoted string ("/api/products/<pid>") the placeholder is already part of a string, so leave it.
-    const text = placeholdersAsStrings(st.text);
-    const defs = m.match(text);
+    // A bare placeholder can also stand for a number; that reading is tried when the string reading binds nothing.
+    let defs = m.match(placeholdersAsStrings(st.text));
+    if (!defs.length && /<[\w-]+>/.test(st.text)) defs = m.match(placeholdersAsNumbers(st.text));
     const bound = defs.length === 1 ? 'ok' : defs.length ? 'ambiguous' : 'undefined';
     if (bound === 'undefined') issues.push({ level: 'error', rule: 'undefined-step', message: `No step definition matches "${st.keyword} ${st.text}"`, line: st.line });
     if (bound === 'ambiguous') issues.push({ level: 'error', rule: 'ambiguous-step', message: `"${st.text}" matches ${defs.length} definitions: ${defs.map((d) => `${d.file}:${d.line}`).join(', ')}`, line: st.line });

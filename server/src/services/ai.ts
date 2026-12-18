@@ -118,7 +118,7 @@ async function httpJson(url: string, headers: Record<string, string>, body: unkn
   return json;
 }
 
-async function complete(p: ProviderDef, context: string, turns: ChatTurn[], system = SYSTEM_PROMPT): Promise<Completion> {
+async function complete(p: ProviderDef, context: string, turns: ChatTurn[], system = SYSTEM_PROMPT, json = false): Promise<Completion> {
   const s = settingsOf(p);
   const key = p.keyless ? '' : secrets.value(s.secretKey!);
   if (p.protocol === 'anthropic') return callClaude(s.model, key, context, turns, system);
@@ -131,13 +131,13 @@ async function complete(p: ProviderDef, context: string, turns: ChatTurn[], syst
   const headers: Record<string, string> = p.keyless ? {} : p.auth === 'api-key' ? { 'api-key': key } : { authorization: `Bearer ${key}` };
   if (p.id === 'openrouter') { headers['http-referer'] = 'https://testforge.local'; headers['x-title'] = 'TestForge QA'; }
   if (p.id === 'copilot') { headers.accept = 'application/vnd.github+json'; headers['x-github-api-version'] = '2022-11-28'; }
-  return parseOpenAiChat(await httpJson(endpoint, headers, openAiChatBody(s.model, system, withContext, MAX_TOKENS), p.name), s.model);
+  return parseOpenAiChat(await httpJson(endpoint, headers, openAiChatBody(s.model, system, withContext, MAX_TOKENS, json && !!p.keyless), p.name), s.model);
 }
 
-/** One-shot completion with a caller-supplied system prompt (used by test-plan generation). */
+/** One-shot completion with a caller-supplied system prompt. Every caller expects one JSON object back (test cases, test plans, healing); local models are held to that with JSON mode. */
 export async function completeWith(providerId: string | undefined, system: string, prompt: string) {
   const p = resolve(providerId);
-  const out = await complete(p, '', [{ role: 'user', content: prompt }], system);
+  const out = await complete(p, '', [{ role: 'user', content: prompt }], system, true);
   if (out.stop === 'max_tokens' || out.stop === 'length' || out.stop === 'MAX_TOKENS') throw new Error(`${p.name} ran out of output tokens`);
   return { ...out, provider: p.id, providerName: p.name };
 }

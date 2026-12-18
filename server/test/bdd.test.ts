@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { compileDefs, effectiveKinds, extractStepDefs, lintFeature, parseFeature, renderFeature, snippetFor } from '../src/lib/gherkin';
-import { placeholdersAsStrings, stepCodeLint, validateFeatureText } from '../src/services/bdd';
+import { placeholdersAsNumbers, placeholdersAsStrings, stepCodeLint, validateFeatureText } from '../src/services/bdd';
 import { normaliseProject } from '../src/services/projects';
 
 const project = { ...normaliseProject({ name: 'Acme', key: 'ACME', platforms: ['web'], baseUrl: 'http://localhost:4100' }), id: 'default', createdAt: '', createdBy: '', updatedAt: '' };
@@ -77,6 +77,16 @@ describe('step binding', () => {
     assert.equal(placeholdersAsStrings('I click <button> then "<x>" and \'a <b>\''), 'I click "button" then "<x>" and \'a <b>\'');
     const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I click "Add <item> to cart"'));
     assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => c.status === 'fail')));
+  });
+  it('binds a bare outline <placeholder> used as a number to an {int} parameter', () => {
+    assert.equal(placeholdersAsNumbers('the response status should be <status> for "<x>"'), 'the response status should be 0 for "<x>"');
+    const outline = [
+      'Feature: Status codes', '', '  @smoke', '  Scenario Outline: The API answers <path>',
+      '    When I send a GET request to "<path>"', '    Then the response status should be <status>', '',
+      '    Examples:', '      | path | status |', '      | /api/health | 200 |', '      | /api/missing | 404 |', '',
+    ].join('\n');
+    const v = validateFeatureText(project, outline);
+    assert.ok(v.feature!.scenarios[0].steps.every((s) => s.bound === 'ok'), JSON.stringify(v.feature!.scenarios[0].steps.map((s) => [s.text, s.bound])));
   });
   it('reports undefined steps with a snippet', () => {
     const v = validateFeatureText(project, good.replace('When I click "Add to cart"', 'When I teleport to "Mars"'));

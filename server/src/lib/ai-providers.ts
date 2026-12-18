@@ -103,8 +103,9 @@ export const SYSTEM_PROMPT = [
 
 export interface ChatTurn { role: 'user' | 'assistant'; content: string }
 
-export function openAiChatBody(model: string, system: string, turns: ChatTurn[], maxTokens: number) {
-  return { model, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...turns] };
+/** jsonObject asks for a reply that is one JSON object (OpenAI-style response_format); local runtimes such as Ollama then guarantee valid JSON. */
+export function openAiChatBody(model: string, system: string, turns: ChatTurn[], maxTokens: number, jsonObject = false) {
+  return { model, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...turns], ...(jsonObject ? { response_format: { type: 'json_object' as const } } : {}) };
 }
 
 export function geminiBody(system: string, turns: ChatTurn[], maxTokens: number) {

@@ -44,6 +44,8 @@ test('endpoints must be https on provider hosts', () => {
 test('request bodies and response parsing', () => {
   const turns = [{ role: 'user' as const, content: 'hi' }, { role: 'assistant' as const, content: 'yo' }];
   assert.equal(openAiChatBody('grok-4', 'sys', turns, 100).messages[0].role, 'system');
+  assert.equal('response_format' in openAiChatBody('grok-4', 'sys', turns, 100), false);
+  assert.deepEqual(openAiChatBody('qwen2.5:3b', 'sys', turns, 100, true).response_format, { type: 'json_object' });
   assert.deepEqual(geminiBody('sys', turns, 100).contents.map((c) => c.role), ['user', 'model']);
   const oa = parseOpenAiChat({ model: 'grok-4', choices: [{ message: { content: '```ts\nx\n```' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 3 } }, 'grok-4');
   assert.equal(oa.stop, 'stop');
